@@ -47,5 +47,4 @@ __pycache__/
 *.pyc
 
 # --- scratch / results / local samples ---
-pc203_resultado/
 samples/

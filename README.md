@@ -9,6 +9,19 @@
 > and **multiplexes the 3 lenses into a single stream**. So it adds: cloud wake, decryption for
 > that SDK, **splitting the 3 lenses** and packaging into **Docker**. The original README follows below.
 
+# Results
+
+## Daylight
+
+| Sample 0 | Sample 108 | S31 |
+|:---:|:---:|:---:|
+| <img src="README/photos/pc203_resultado/amostra_0.png" alt="Daylight image, sample 0" width="250"> | <img src="README/photos/pc203_resultado/amostra_108.png" alt="Daylight image, sample 108" width="250"> | <img src="README/photos/pc203_resultado/s31_a.png" alt="Daylight image, S31" width="250"> |
+
+## Night vision
+
+| Frame 3 | Frame 4 | Frame 5 |
+|:---:|:---:|:---:|
+| <img src="README/photos/pc203_resultado/kf_3.png" alt="Night vision, keyframe 3" width="250"> | <img src="README/photos/pc203_resultado/kf_4.png" alt="Night vision, keyframe 4" width="250"> | <img src="README/photos/pc203_resultado/kf_5.png" alt="Night vision, keyframe 5" width="250"> |
 ## What this fork adds
 
 A single entry point at the root (`run.py`) and the code in the `pc203/` package:
