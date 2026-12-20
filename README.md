@@ -1,3 +1,81 @@
+# PC203 (fork) — IPC360 Home de 3 lentes, local e sem nuvem
+
+<img src="README/photos/cam-example.png" alt="Camera IPC360 Home triplo-lente" width="200">
+
+> **Fork de [AndreaITAL/pc203-local](https://github.com/AndreaITAL/pc203-local).**
+> O projeto original mira o **PC203 / PD203L-Y1** (lib `libpwnativenetsdk.so`, DES custom com
+> keystring). **Este fork** mira a **IPC360 Home de 3 lentes** (app `com.ipc360home`,
+> Puwell/Virtavo), que usa **outra SDK** (`libpwsdknative.so`, `PDS_DESECU::DeSecurity`) e
+> **multiplexa as 3 lentes num stream só**. Então adiciona: wake pela nuvem, decrypt dessa
+> SDK, **separação das 3 lentes** e empacotamento em **Docker**. O README original segue abaixo.
+
+## O que este fork adiciona
+
+| arquivo | o que faz |
+|---|---|
+| `emu_home/pw_decrypt.py`    | decryptor `PDS_DESECU::DeSecurity` rodando `libpwsdknative.so` no Unicorn |
+| `emu_home/pw_standalone.py` | acorda a câmera pela nuvem (login→mgr→16005), decripta, publica **1** feed RTSP |
+| `emu_home/pw_3cams.py`      | **separa as 3 lentes** → **3** feeds RTSP (`/pc203_1`, `_2`, `_3`) |
+| `docker/`                   | container leve (mediamtx + forwarder + ffmpeg) pra rodar no servidor do Frigate |
+| `PROJETO_PC203.md`          | writeup completo (PT) do RE: protocolo, crypto, wake, demux |
+| `HARDWARE_NOTES.md`         | notas de hardware/protocolo |
+
+**Por que a "tela verde" e como foi resolvida:** as 3 lentes vêm multiplexadas num socket só,
+**sem campo de lente no protocolo**. Cada lente é um encoder H.264 com a sua própria cadeia de
+`frame_num` (IDR zera, cada P soma +1). O demux roteia cada **P-frame** pela lente com
+`last_fn == frame_num-1` (continuidade → acaba o verde) e classifica cada **IDR** por conteúdo
+(thumbnail 24×24 RGB) pra fixar cada lente sempre no mesmo feed.
+
+## Configuração — `credentials.json`
+
+Os dados da **sua** câmera ficam em `emu_home/credentials.json` (está no `.gitignore`).
+Copie o template e preencha:
+
+```bash
+cd emu_home
+cp credentials.example.json credentials.json   # e edite credentials.json
+```
+
+```json
+{
+  "decrypt_key": "XXXXXXXXXXXXXXXX",
+  "decrypt_key_old": "XXXXXXXXXXXXXXXXXX",
+  "sess1": "00000000",
+  "sess2": "00000000",
+  "dtok": "00000000",
+  "cam_ip": "192.168.1.240"
+}
+```
+
+| campo | o que é |
+|---|---|
+| `decrypt_key`     | `conta[:6]` + `deviceID` → rawcode `default` (chave do `PDS_DESECU`) |
+| `decrypt_key_old` | `conta[:6]` + `UUID` → rawcode `default_old` (opcional; `""` se não tiver) |
+| `sess1`           | SESS1 = deviceID, 4 bytes na **ordem do fio** (hex) |
+| `sess2`           | SESS2 = token fixo do device, 4 bytes (hex) |
+| `dtok`            | devtok do handshake, 4 bytes (hex) |
+| `cam_ip`          | IP local da câmera na sua LAN |
+
+Esses valores saem da captura do tráfego do app com o **PCAPdroid** (passo a passo em
+`PROJETO_PC203.md`). Os tokens de sessão em `emu_home/pw_templates/` também são locais e
+gitignored. Você fornece a `lib_so/libpwsdknative.so` extraída do **seu** próprio app.
+
+## Rodar
+
+```bash
+# deps: ffmpeg + python (unicorn, pyelftools) — ver requirements.txt
+PWSDK_LIB=lib_so/libpwsdknative.so python3 emu_home/pw_3cams.py \
+    --rtsp-base rtsp://127.0.0.1:8554/pc203        # precisa de um mediamtx em :8554
+```
+
+Ou tudo em container (recomendado, roda no servidor do Frigate):
+
+```bash
+cd docker && docker compose up -d --build          # detalhes em docker/README.md
+```
+
+---
+
 # PC203 / IPC360 — Local, cloud-free access
 
 Reverse-engineering notes and tools to receive, **decrypt and use the video stream

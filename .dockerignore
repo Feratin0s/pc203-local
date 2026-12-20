@@ -1,0 +1,21 @@
+# mantem o contexto de build leve e sem segredos.
+# o Dockerfile so COPIA: emu_home/pw_*.py, lib_so/libpwsdknative.so, docker/*
+.venv/
+venv/
+.git/
+*.pcap
+*.apk
+apk/
+apk_temp/
+apk_temp_old/
+**/__pycache__/
+emu_home/tmp_verify/
+emu_home/*.bin
+emu_home/*.h264
+emu_home/*.png
+*.csv
+0x*
+*.ab
+# tokens sensiveis: montados em runtime, nunca no contexto de build
+emu_home/pw_templates/
+pw_templates/

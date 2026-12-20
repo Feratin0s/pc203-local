@@ -1,8 +1,53 @@
+# ============================================================
+# PC203 — .gitignore
+# NUNCA versionar: tokens, dumps, binarios proprietarios, footage,
+# dados do dispositivo e ambientes locais.
+# ============================================================
+
+# --- tokens / segredos de sessao (conta) ---
+pw_templates/
+*.ab
+ipc.ab
+
+# --- credenciais da SUA camera (chaves/tokens) ---
+credentials.json
+emu_home/credentials.json
+
+# --- binario proprietario do fornecedor + APK extraida/ferramentas ---
 lib_so/*.so
-*.log
-*.bin
+apk/
+apk_temp/
+apk_temp_old/
+*.apk
+
+# --- dados/identidade do dispositivo (hardware/meid/socid) ---
+hwparam.json
+
+# --- dumps de RE (memoria, regioes) ---
+0x*
+*.dump
+
+# --- footage / capturas / artefatos de midia ---
 *.pcap
 *.h264
-*.png
 *.mp4
+*.png
+*.jpg
+*.bin
+*.csv
+# excecao: foto do produto (hardware) usada no README (nao e footage)
+!README/photos/cam-example.png
+
+# --- logs ---
+*.log
+
+# --- ambientes Python / caches ---
+.venv/
+venv/
 __pycache__/
+*.pyc
+emu_home/__pycache__/
+emu_home/tmp_verify/
+
+# --- scratch / resultados locais ---
+#pc203_resultado/
