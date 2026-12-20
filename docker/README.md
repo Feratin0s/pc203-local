@@ -33,10 +33,10 @@ Frigate uma cadeia limpa desde o 1º quadro.
 
 ## Rodar
 
-A partir da **raiz do projeto** (precisa da pasta `emu_home/pw_templates/` com os tokens):
+A partir da **raiz do projeto** (precisa de `credentials.json` e da pasta
+`emu_home/pw_templates/` com os tokens):
 
 ```bash
-cd docker
 docker compose up -d --build
 ```
 

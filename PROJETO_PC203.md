@@ -89,9 +89,9 @@ Publica feeds separados: `rtsp://.../pc203_1`, `.../pc203_2`, `.../pc203_3`.
 Container leve (`mediamtx` + `pw_3cams` + ffmpeg estático; base `python:3.12-slim`, ~446 MB):
 
 ```bash
-cd docker && docker compose up -d --build
+docker compose up -d --build   # na raiz do projeto (docker-compose.yml fica na raiz)
 ```
-Os **tokens** (`emu_home/pw_templates/`) são **montados em runtime**, nunca embutidos na imagem.
+O **`credentials.json`** e os **tokens** (`emu_home/pw_templates/`) são **montados em runtime**, nunca embutidos na imagem.
 `network_mode: host` deixa o container achar a câmera na LAN e publicar o RTSP na :8554 do host.
 Detalhes, config de exemplo do Frigate e troca de token: `docker/README.md`.
 
