@@ -15,12 +15,10 @@ Ex.:
       --source replay:/.../cam2app_s35.bin --rtsp rtsp://127.0.0.1:8554/pc203 --fps 10
 """
 import os, sys, time, struct, collections, subprocess, argparse, signal, socket
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pw_decrypt import PwDecryptor
-try:
-    import pw_config as CFG
-except ImportError:
-    sys.exit('Falta emu_home/pw_config.py — copie de pw_config.example.py e preencha.')
+# script legado/referencia: usa o pacote pc203 que fica um nivel acima (raiz do projeto)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from pc203.decrypt import PwDecryptor
+from pc203 import config as CFG
 
 MAGIC = b'\xcc\xdd\xee\xff'
 
