@@ -3,7 +3,7 @@
 Standalone one-off scripts from the reverse-engineering work. The production pipeline lives in
 the `pc203/` package (run via `../run.py`); these are kept for reference. They run the vendor
 `libpwsdknative.so` (arm64) under a Unicorn emulator to decrypt the camera's
-selectively-encrypted H.264 locally. See ../HARDWARE_NOTES.md for the full method.
+selectively-encrypted H.264 locally. See ../README/HARDWARE_NOTES.md for the full method.
 
 ## Inputs (not committed — your own capture / your own app's lib)
 - `PWSDK_LIB`  path to libpwsdknative.so  (default: ../lib_so/libpwsdknative.so)

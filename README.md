@@ -23,8 +23,8 @@ A single entry point at the root (`run.py`) and the code in the `pc203/` package
 | `docker/`              | lightweight container (mediamtx + forwarder + ffmpeg) to run on the Frigate server |
 | `tools/`               | RE/exploration scripts (reference) |
 | `original/`            | AndreaITAL's original project (different camera, PC203/PD203L-Y1) |
-| `PROJECT_PC203.md`     | full RE writeup: protocol, crypto, wake, demux |
-| `HARDWARE_NOTES.md`    | hardware/protocol notes |
+| `README/PROJECT_PC203.md`  | full RE writeup: protocol, crypto, wake, demux |
+| `README/HARDWARE_NOTES.md` | hardware/protocol notes |
 
 **Why the "green screen" happened and how it was fixed:** the 3 lenses arrive multiplexed on a
 single socket, **with no lens field in the protocol**. Each lens is an H.264 encoder with its own
@@ -62,7 +62,7 @@ cp credentials.example.json credentials.json   # at the root; then edit credenti
 | `cam_ip`          | camera's local IP on your LAN |
 
 These values come from capturing the app's traffic with **PCAPdroid** (step by step in
-`PROJECT_PC203.md`). The session tokens in `pw_templates/` (at the root) are also local and
+`README/PROJECT_PC203.md`). The session tokens in `pw_templates/` (at the root) are also local and
 gitignored. You provide the `lib_so/libpwsdknative.so` extracted from **your** own app.
 
 ## Run

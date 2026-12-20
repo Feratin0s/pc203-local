@@ -271,8 +271,11 @@ pc203-local/
 │   ├── keysearch.py        <- tries several key candidates (rawcode)
 │   └── pc203_live.py       <- live receiver (earlier version; uses the pc203 package)
 ├── original/               <- AndreaITAL's original project (different camera, PC203/PD203L-Y1)
-├── PROJECT_PC203.md        <- THIS guide (main read)
-└── HARDWARE_NOTES.md       <- detailed technical notes
+├── README.md               <- overview of this fork (start here)
+└── README/                 <- docs + images
+    ├── PROJECT_PC203.md    <- THIS guide (main read)
+    ├── HARDWARE_NOTES.md   <- detailed technical notes
+    └── photos/             <- product photo (cam-example.png)
 ```
 
 ### How to run the offline emulator (RE reference)

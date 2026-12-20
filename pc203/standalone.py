@@ -12,7 +12,7 @@ Flow (all plaintext, no TLS):
   3) CAM    192.168.1.240:16005  -> handshake (SESS2) -> 0x9c45 stream -> decrypt -> ffmpeg RTSP.
 
 If the stored tokens expire, recapture by opening the app with PCAPdroid and
-regenerate pw_templates/ (see PROJECT_PC203.md).
+regenerate pw_templates/ (see README/PROJECT_PC203.md).
 """
 import os, sys, time, struct, socket, threading, subprocess, argparse, collections
 from .decrypt import PwDecryptor

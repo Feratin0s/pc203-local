@@ -98,7 +98,7 @@ The `pw_templates/` files (`login_2789.bin`, `mgr_tx.txt`) contain **login/mgr a
 tokens** — they are **mounted at runtime** (`:ro`) and **never go into the image**.
 
 When they **expire** (the log shows `login failed: token did not arrive`), recapture:
-open the app with PCAPdroid, regenerate `pw_templates/` (see `PROJECT_PC203.md`) and
+open the app with PCAPdroid, regenerate `pw_templates/` (see `README/PROJECT_PC203.md`) and
 restart the container:
 
 ```bash
