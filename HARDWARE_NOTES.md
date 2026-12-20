@@ -193,7 +193,7 @@ Both target symbols are **exported** in `libpwsdknative.so`, so the hook is triv
    `frida-gadget` `.so` + a config that autoloads `hook_pwsdknative.js`, re-sign, install on
    the normal (unrooted) phone, open the camera live view once. The hook prints:
    ```
-   >> cole isto:  KS="<deviceSn><deviceId>"  CODE="default"
+   >> paste this:  KS="<deviceSn><deviceId>"  CODE="default"
    ```
 2. **rooted phone, if ever available:** `frida -U -f com.ipc360home -l hook_pwsdknative.js`.
 

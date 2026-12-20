@@ -1,44 +1,44 @@
-# PC203 (fork) — IPC360 Home de 3 lentes, local e sem nuvem
+# PC203 (fork) — triple-lens IPC360 Home, local and cloud-free
 
-<img src="README/photos/cam-example.png" alt="Camera IPC360 Home triplo-lente" width="200">
+<img src="README/photos/cam-example.png" alt="Triple-lens IPC360 Home camera" width="200">
 
-> **Fork de [AndreaITAL/pc203-local](https://github.com/AndreaITAL/pc203-local).**
-> O projeto original mira o **PC203 / PD203L-Y1** (lib `libpwnativenetsdk.so`, DES custom com
-> keystring). **Este fork** mira a **IPC360 Home de 3 lentes** (app `com.ipc360home`,
-> Puwell/Virtavo), que usa **outra SDK** (`libpwsdknative.so`, `PDS_DESECU::DeSecurity`) e
-> **multiplexa as 3 lentes num stream só**. Então adiciona: wake pela nuvem, decrypt dessa
-> SDK, **separação das 3 lentes** e empacotamento em **Docker**. O README original segue abaixo.
+> **Fork of [AndreaITAL/pc203-local](https://github.com/AndreaITAL/pc203-local).**
+> The original project targets the **PC203 / PD203L-Y1** (lib `libpwnativenetsdk.so`, custom DES
+> with a keystring). **This fork** targets the **triple-lens IPC360 Home** (app `com.ipc360home`,
+> Puwell/Virtavo), which uses a **different SDK** (`libpwsdknative.so`, `PDS_DESECU::DeSecurity`)
+> and **multiplexes the 3 lenses into a single stream**. So it adds: cloud wake, decryption for
+> that SDK, **splitting the 3 lenses** and packaging into **Docker**. The original README follows below.
 
-## O que este fork adiciona
+## What this fork adds
 
-Um único ponto de entrada na raiz (`run.py`) e o código no pacote `pc203/`:
+A single entry point at the root (`run.py`) and the code in the `pc203/` package:
 
-| caminho | o que faz |
+| path | what it does |
 |---|---|
-| `run.py`               | ponto de entrada: `run.py cams3` (3 lentes) ou `run.py standalone` (1 feed) |
-| `pc203/decrypt.py`     | decryptor `PDS_DESECU::DeSecurity` rodando `libpwsdknative.so` no Unicorn |
-| `pc203/standalone.py`  | acorda a câmera pela nuvem (login→mgr→16005), decripta, publica **1** feed RTSP |
-| `pc203/cams3.py`       | **separa as 3 lentes** → **3** feeds RTSP (`/pc203_1`, `_2`, `_3`) |
-| `pc203/config.py`      | lê `credentials.json` e resolve `pw_templates/` |
-| `docker/`              | container leve (mediamtx + forwarder + ffmpeg) pra rodar no servidor do Frigate |
-| `tools/`               | scripts de RE/exploração (referência) |
-| `original/`            | projeto original do AndreaITAL (outra câmera, PC203/PD203L-Y1) |
-| `PROJETO_PC203.md`     | writeup completo (PT) do RE: protocolo, crypto, wake, demux |
-| `HARDWARE_NOTES.md`    | notas de hardware/protocolo |
+| `run.py`               | entry point: `run.py cams3` (3 lenses) or `run.py standalone` (1 feed) |
+| `pc203/decrypt.py`     | `PDS_DESECU::DeSecurity` decryptor running `libpwsdknative.so` under Unicorn |
+| `pc203/standalone.py`  | wakes the camera via the cloud (login→mgr→16005), decrypts, publishes **1** RTSP feed |
+| `pc203/cams3.py`       | **splits the 3 lenses** → **3** RTSP feeds (`/pc203_1`, `_2`, `_3`) |
+| `pc203/config.py`      | reads `credentials.json` and resolves `pw_templates/` |
+| `docker/`              | lightweight container (mediamtx + forwarder + ffmpeg) to run on the Frigate server |
+| `tools/`               | RE/exploration scripts (reference) |
+| `original/`            | AndreaITAL's original project (different camera, PC203/PD203L-Y1) |
+| `PROJECT_PC203.md`     | full RE writeup: protocol, crypto, wake, demux |
+| `HARDWARE_NOTES.md`    | hardware/protocol notes |
 
-**Por que a "tela verde" e como foi resolvida:** as 3 lentes vêm multiplexadas num socket só,
-**sem campo de lente no protocolo**. Cada lente é um encoder H.264 com a sua própria cadeia de
-`frame_num` (IDR zera, cada P soma +1). O demux roteia cada **P-frame** pela lente com
-`last_fn == frame_num-1` (continuidade → acaba o verde) e classifica cada **IDR** por conteúdo
-(thumbnail 24×24 RGB) pra fixar cada lente sempre no mesmo feed.
+**Why the "green screen" happened and how it was fixed:** the 3 lenses arrive multiplexed on a
+single socket, **with no lens field in the protocol**. Each lens is an H.264 encoder with its own
+`frame_num` chain (IDR resets it, each P adds +1). The demux routes each **P-frame** to the lens
+with `last_fn == frame_num-1` (continuity → kills the green) and classifies each **IDR** by content
+(24×24 RGB thumbnail) to pin each lens to the same feed every time.
 
-## Configuração — `credentials.json`
+## Setup — `credentials.json`
 
-Os dados da **sua** câmera ficam em `credentials.json` **na raiz do projeto** (está no
-`.gitignore`). Copie o template e preencha:
+**Your** camera's data lives in `credentials.json` **at the project root** (it's in
+`.gitignore`). Copy the template and fill it in:
 
 ```bash
-cp credentials.example.json credentials.json   # na raiz; depois edite credentials.json
+cp credentials.example.json credentials.json   # at the root; then edit credentials.json
 ```
 
 ```json
@@ -52,31 +52,31 @@ cp credentials.example.json credentials.json   # na raiz; depois edite credentia
 }
 ```
 
-| campo | o que é |
+| field | what it is |
 |---|---|
-| `decrypt_key`     | `conta[:6]` + `deviceID` → rawcode `default` (chave do `PDS_DESECU`) |
-| `decrypt_key_old` | `conta[:6]` + `UUID` → rawcode `default_old` (opcional; `""` se não tiver) |
-| `sess1`           | SESS1 = deviceID, 4 bytes na **ordem do fio** (hex) |
-| `sess2`           | SESS2 = token fixo do device, 4 bytes (hex) |
-| `dtok`            | devtok do handshake, 4 bytes (hex) |
-| `cam_ip`          | IP local da câmera na sua LAN |
+| `decrypt_key`     | `account[:6]` + `deviceID` → rawcode `default` (the `PDS_DESECU` key) |
+| `decrypt_key_old` | `account[:6]` + `UUID` → rawcode `default_old` (optional; `""` if absent) |
+| `sess1`           | SESS1 = deviceID, 4 bytes in **wire order** (hex) |
+| `sess2`           | SESS2 = device's fixed token, 4 bytes (hex) |
+| `dtok`            | handshake devtok, 4 bytes (hex) |
+| `cam_ip`          | camera's local IP on your LAN |
 
-Esses valores saem da captura do tráfego do app com o **PCAPdroid** (passo a passo em
-`PROJETO_PC203.md`). Os tokens de sessão em `pw_templates/` (na raiz) também são locais e
-gitignored. Você fornece a `lib_so/libpwsdknative.so` extraída do **seu** próprio app.
+These values come from capturing the app's traffic with **PCAPdroid** (step by step in
+`PROJECT_PC203.md`). The session tokens in `pw_templates/` (at the root) are also local and
+gitignored. You provide the `lib_so/libpwsdknative.so` extracted from **your** own app.
 
-## Rodar
+## Run
 
 ```bash
-# deps: ffmpeg + python (unicorn, pyelftools) — ver requirements.txt
+# deps: ffmpeg + python (unicorn, pyelftools) — see requirements.txt
 PWSDK_LIB=lib_so/libpwsdknative.so python3 run.py cams3 \
-    --rtsp-base rtsp://127.0.0.1:8554/pc203        # precisa de um mediamtx em :8554
+    --rtsp-base rtsp://127.0.0.1:8554/pc203        # needs a mediamtx on :8554
 ```
 
-Ou tudo em container (recomendado, roda no servidor do Frigate):
+Or everything in a container (recommended, runs on the Frigate server):
 
 ```bash
-docker compose up -d --build          # na raiz do projeto; detalhes em docker/README.md
+docker compose up -d --build          # from the project root; details in docker/README.md
 ```
 
 ---

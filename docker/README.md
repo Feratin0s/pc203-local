@@ -1,46 +1,46 @@
-# PC203 — 3 lentes em RTSP pro Frigate (container)
+# PC203 — 3 lenses as RTSP for Frigate (container)
 
-Container leve que:
-1. acorda a câmera IPC360 pela nuvem (sem o app),
-2. puxa o stream local 1080p e **decripta** (libpwsdknative via Unicorn),
-3. **separa as lentes** que vêm multiplexadas num socket só, e
-4. publica **feeds RTSP estáveis** (`/pc203_1`, `/pc203_2`, `/pc203_3`) que o Frigate
-   enxerga como câmeras normais.
+Lightweight container that:
+1. wakes the IPC360 camera via the cloud (no app),
+2. pulls the local 1080p stream and **decrypts** it (libpwsdknative via Unicorn),
+3. **splits the lenses** that arrive multiplexed on a single socket, and
+4. publishes **stable RTSP feeds** (`/pc203_1`, `/pc203_2`, `/pc203_3`) that Frigate
+   sees as normal cameras.
 
-Tudo num processo só: `mediamtx` (servidor RTSP) + `run.py cams3` (forwarder em Python).
-
----
-
-## Como as lentes são separadas (resumo técnico)
-
-A câmera roda **um encoder H.264 por lente** e intercala os quadros das lentes no
-mesmo stream, **sem campo de lente no header do protocolo**. Mas cada lente tem a sua
-própria cadeia de `frame_num` (campo do slice header H.264): o IDR zera o `frame_num`
-e cada P-frame soma +1. Então:
-
-- **P-frame** com `frame_num F` → vai para a lente cuja cadeia está em `last_fn == F-1`
-  (roteamento determinístico por continuidade — é isto que **mata a tela verde**, que
-  era causada por P-frames de uma lente caírem no decoder de outra).
-- **IDR** (`frame_num 0`) → abre/reinicia a cadeia de **uma** lente. Para saber qual,
-  decodifico um thumbnail 24×24 do IDR (ele decodifica sozinho) e classifico por
-  conteúdo. Assim **cada lente física fica sempre no mesmo feed**.
-
-A única ambiguidade é o "lockstep" do startup (as lentes começam no mesmo `frame_num`);
-por isso cada feed só começa a emitir a partir do **2º IDR** da sua lente, garantindo ao
-Frigate uma cadeia limpa desde o 1º quadro.
+All in one process: `mediamtx` (RTSP server) + `run.py cams3` (Python forwarder).
 
 ---
 
-## Rodar
+## How the lenses are separated (technical summary)
 
-A partir da **raiz do projeto** (precisa de `credentials.json` e da pasta
-`pw_templates/` com os tokens, ambos na raiz):
+The camera runs **one H.264 encoder per lens** and interleaves the lenses' frames in the
+same stream, **with no lens field in the protocol header**. But each lens has its own
+`frame_num` chain (an H.264 slice-header field): the IDR resets `frame_num` and each
+P-frame adds +1. So:
+
+- **P-frame** with `frame_num F` → goes to the lens whose chain is at `last_fn == F-1`
+  (deterministic routing by continuity — this is what **kills the green screen**, which was
+  caused by P-frames of one lens landing in another's decoder).
+- **IDR** (`frame_num 0`) → opens/restarts **one** lens's chain. To know which, I decode a
+  24×24 thumbnail of the IDR (it decodes on its own) and classify it by content. That way
+  **each physical lens always stays on the same feed**.
+
+The only ambiguity is the startup "lockstep" (the lenses start at the same `frame_num`);
+that's why each feed only starts emitting from its lens's **2nd IDR**, giving Frigate a
+clean chain from the 1st frame.
+
+---
+
+## Run
+
+From the **project root** (needs `credentials.json` and the `pw_templates/` folder with
+the tokens, both at the root):
 
 ```bash
 docker compose up -d --build
 ```
 
-Feeds disponíveis (no host do Frigate):
+Available feeds (on the Frigate host):
 
 ```
 rtsp://127.0.0.1:8554/pc203_1
@@ -48,20 +48,20 @@ rtsp://127.0.0.1:8554/pc203_2
 rtsp://127.0.0.1:8554/pc203_3
 ```
 
-Testar:
+Test:
 
 ```bash
 ffplay rtsp://127.0.0.1:8554/pc203_2
 docker logs -f pc203-3cams
 ```
 
-> `network_mode: host` deixa o container alcançar a câmera na LAN (192.168.1.240) e
-> publicar o RTSP na porta 8554 do host. De outra máquina, use o IP do host no lugar de
+> `network_mode: host` lets the container reach the camera on the LAN (192.168.1.240) and
+> publish RTSP on the host's port 8554. From another machine, use the host's IP instead of
 > `127.0.0.1`.
 
 ---
 
-## Frigate (exemplo de `config.yml`)
+## Frigate (example `config.yml`)
 
 ```yaml
 cameras:
@@ -85,21 +85,21 @@ cameras:
     detect: { width: 1920, height: 1080, fps: 5 }
 ```
 
-Qual número é qual lente depende da **ordem de descoberta** na sessão (a 1ª lente que
-aparece = `_1`). As duas lentes principais (portão e casa) ficam contínuas; a 3ª (rua)
-é **intermitente** — a câmera só a transmite com movimento, então `_3` pode sumir e
-voltar. Confira pelos snapshots qual é qual e ajuste os nomes no Frigate.
+Which number is which lens depends on the **discovery order** in the session (the 1st lens
+that appears = `_1`). The two main lenses (gate and house) stay continuous; the 3rd (street)
+is **intermittent** — the camera only streams it on motion, so `_3` may come and go. Check
+the snapshots to see which is which and adjust the names in Frigate.
 
 ---
 
-## Tokens (importante)
+## Tokens (important)
 
-Os arquivos `pw_templates/` (`login_2789.bin`, `mgr_tx.txt`) contêm **tokens de
-login/mgr da conta** — são **montados em runtime** (`:ro`) e **nunca entram na imagem**.
+The `pw_templates/` files (`login_2789.bin`, `mgr_tx.txt`) contain **login/mgr account
+tokens** — they are **mounted at runtime** (`:ro`) and **never go into the image**.
 
-Quando **expirarem** (o log mostra `login falhou: token nao veio`), recapture:
-abra o app com o PCAPdroid, regenere `pw_templates/` (ver `PROJETO_PC203.md`) e
-reinicie o container:
+When they **expire** (the log shows `login failed: token did not arrive`), recapture:
+open the app with PCAPdroid, regenerate `pw_templates/` (see `PROJECT_PC203.md`) and
+restart the container:
 
 ```bash
 docker compose restart
@@ -107,18 +107,18 @@ docker compose restart
 
 ---
 
-## Variáveis de ambiente
+## Environment variables
 
-| var            | padrão                                | o que é                         |
+| var            | default                               | what it is                      |
 |----------------|---------------------------------------|---------------------------------|
-| `RTSP_BASE`    | `rtsp://127.0.0.1:8554/pc203`         | prefixo dos caminhos RTSP       |
-| `FPS`          | `15`                                  | fps declarado pro ffmpeg        |
-| `PC203_CAM_IP` | `192.168.1.240`                       | IP local da câmera (muda c/ DHCP) |
+| `RTSP_BASE`    | `rtsp://127.0.0.1:8554/pc203`         | prefix of the RTSP paths        |
+| `FPS`          | `15`                                  | fps declared to ffmpeg          |
+| `PC203_CAM_IP` | `192.168.1.240`                       | camera's local IP (changes w/ DHCP) |
 
 ---
 
-## Imagem
+## Image
 
-Multi-stage, base `python:3.12-slim` + `ffmpeg` estático + `mediamtx` + a `.so` do
-fornecedor + `unicorn`/`pyelftools`. A `.so` (~48 MB) é proprietária e fica embutida —
-a imagem é de **uso local**, não publique.
+Multi-stage, `python:3.12-slim` base + static `ffmpeg` + `mediamtx` + the vendor `.so`
++ `unicorn`/`pyelftools`. The `.so` (~48 MB) is proprietary and is baked in —
+the image is for **local use**, don't publish it.
