@@ -28,7 +28,8 @@ COPY --from=fetch /usr/local/bin/ffmpeg   /usr/local/bin/ffmpeg
 COPY --from=fetch /usr/local/bin/mediamtx /usr/local/bin/mediamtx
 
 WORKDIR /app
-COPY emu_home/pw_config.py emu_home/pw_standalone.py emu_home/pw_decrypt.py emu_home/pw_3cams.py /app/
+COPY run.py /app/run.py
+COPY pc203/ /app/pc203/
 COPY lib_so/libpwsdknative.so /app/lib/libpwsdknative.so
 COPY docker/mediamtx.yml  /app/mediamtx.yml
 COPY docker/entrypoint.sh /app/entrypoint.sh

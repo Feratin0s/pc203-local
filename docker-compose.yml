@@ -15,7 +15,7 @@ services:
     volumes:
       # segredos (gitignored) — montados em runtime, NUNCA dentro da imagem:
       - ./credentials.json:/app/credentials.json:ro       # chaves/tokens da camera
-      - ./emu_home/pw_templates:/app/pw_templates:ro       # tokens de login/mgr
+      - ./pw_templates:/app/pw_templates:ro                # tokens de login/mgr
     environment:
       - RTSP_BASE=rtsp://127.0.0.1:8554/pc203
       - FPS=15

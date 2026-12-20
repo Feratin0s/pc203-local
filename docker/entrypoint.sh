@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sobe o servidor RTSP (mediamtx) e o forwarder (pw_3cams). Se qualquer um cair,
+# Sobe o servidor RTSP (mediamtx) e o forwarder (run.py cams3). Se qualquer um cair,
 # sai pra o Docker reiniciar o container (restart: unless-stopped).
 set -u
 
@@ -10,7 +10,7 @@ if [ ! -f /app/credentials.json ]; then
 fi
 if [ ! -f /app/pw_templates/login_2789.bin ]; then
   echo "[entrypoint] ERRO: /app/pw_templates/login_2789.bin nao encontrado." >&2
-  echo "[entrypoint] Monte os tokens:  -v ./emu_home/pw_templates:/app/pw_templates:ro" >&2
+  echo "[entrypoint] Monte os tokens:  -v ./pw_templates:/app/pw_templates:ro" >&2
   exit 1
 fi
 
@@ -18,7 +18,7 @@ mediamtx /app/mediamtx.yml &
 MTX=$!
 sleep 1
 
-python3 /app/pw_3cams.py --rtsp-base "${RTSP_BASE}" --fps "${FPS}" &
+python3 /app/run.py cams3 --rtsp-base "${RTSP_BASE}" --fps "${FPS}" &
 APP=$!
 
 # encerra limpo em stop
