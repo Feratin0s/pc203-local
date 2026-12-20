@@ -1,30 +1,30 @@
 #!/usr/bin/env python3
 """
-pc203/cams3.py — PC203: acorda a camera, puxa o stream (que MULTIPLEXA as lentes num
-socket so) e SEPARA em feeds RTSP estaveis (/pc203_1, /pc203_2, /pc203_3) pro Frigate.
+pc203/cams3.py — PC203: wake the camera, pull the stream (which MULTIPLEXES the lenses on a
+single socket) and SPLIT it into stable RTSP feeds (/pc203_1, /pc203_2, /pc203_3) for Frigate.
 
-Como funciona (descoberto por engenharia reversa do stream):
-  A camera roda um encoder H.264 POR LENTE ativa e intercala os quadros das lentes
-  num unico stream, SEM tag de lente no header do protocolo. Mas cada lente tem a
-  sua propria cadeia de `frame_num` (campo do slice header do H.264): o IDR zera o
-  frame_num e cada P-frame incrementa +1. Entao da pra DEMUXAR assim:
-    - P-frame com frame_num F  -> pertence a lente cuja cadeia esta em last_fn == F-1
-      (continuidade de cadeia; roteamento deterministico, sem "tela verde").
-    - IDR (frame_num 0)        -> abre/reinicia a cadeia de UMA lente. Qual lente?
-      decodifico um thumbnail do IDR (ele decodifica sozinho) e classifico por
-      conteudo (24x24 RGB). Assim cada lente fisica fica SEMPRE no mesmo feed.
-  So ha ambiguidade no "lockstep" do startup (as lentes comecam no mesmo frame_num);
-  por isso cada feed so comeca a emitir a partir do 2o IDR da sua lente (warmup),
-  garantindo que o Frigate receba uma cadeia limpa desde o primeiro quadro.
+How it works (discovered by reverse-engineering the stream):
+  The camera runs one H.264 encoder PER active lens and interleaves the lenses' frames in a
+  single stream, WITH NO lens tag in the protocol header. But each lens has its own
+  `frame_num` chain (an H.264 slice-header field): the IDR resets frame_num and each P-frame
+  increments it by +1. So we can DEMUX like this:
+    - P-frame with frame_num F  -> belongs to the lens whose chain is at last_fn == F-1
+      (chain continuity; deterministic routing, no "green screen").
+    - IDR (frame_num 0)         -> opens/restarts ONE lens's chain. Which lens?
+      we decode a thumbnail of the IDR (it decodes on its own) and classify it by
+      content (24x24 RGB). That keeps each physical lens ALWAYS on the same feed.
+  The only ambiguity is the startup "lockstep" (the lenses start at the same frame_num);
+  that's why each feed only starts emitting from its lens's 2nd IDR (warmup), so Frigate
+  gets a clean chain from the very first frame.
 
-Reaproveita o wake/stream do pc203/standalone.py.
+Reuses the wake/stream of pc203/standalone.py.
 """
 import os, sys, time, struct, subprocess, argparse, threading
 from .standalone import (login, mgr_wake, wait_cam, stream_frames,
                          KEY_DEFAULT, KEY_DEFAULT_OLD, log)
 from .decrypt import PwDecryptor
 
-# ---------------- parser minimo de H.264 (start codes + Exp-Golomb) ----------------
+# ---------------- minimal H.264 parser (start codes + Exp-Golomb) ----------------
 class _BR:
     __slots__ = ('d', 'p')
     def __init__(s, d): s.d = d; s.p = 0
@@ -43,7 +43,7 @@ class _BR:
         return (k + 1) // 2 if k & 1 else -(k // 2)
 
 def _nals(frame):
-    """Lista (nal_type, rbsp) de cada NAL (start code 00 00 01)."""
+    """List (nal_type, rbsp) for each NAL (start code 00 00 01)."""
     starts = []; j = 0; n = len(frame)
     while j + 3 <= n:
         if frame[j] == 0 and frame[j + 1] == 0 and frame[j + 2] == 1:
@@ -58,7 +58,7 @@ def _nals(frame):
     return out
 
 def _parse_sps_log2fn(rbsp):
-    """log2_max_frame_num a partir do SPS (campo que define o modulo do frame_num)."""
+    """log2_max_frame_num from the SPS (the field that sets the frame_num modulus)."""
     b = _BR(rbsp)
     prof = b.bits(8); b.bits(8); b.bits(8)   # profile / constraints / level
     b.ue()                                   # sps_id
@@ -76,7 +76,7 @@ def _parse_sps_log2fn(rbsp):
     return b.ue() + 4
 
 def frame_info(clear, log2fn):
-    """(is_idr, frame_num) do access unit; frame_num=None se nao houver slice."""
+    """(is_idr, frame_num) of the access unit; frame_num=None if there is no slice."""
     is_idr = False; fn = None
     for nt, rb in _nals(clear):
         if nt == 5: is_idr = True
@@ -91,9 +91,9 @@ def sps_log2fn(clear):
             except Exception: return None
     return None
 
-# ---------------- classificacao de lente por conteudo do IDR ----------------
+# ---------------- lens classification by IDR content ----------------
 def idr_thumb(clear):
-    """IDR -> 24x24 RGB (1728 bytes). O IDR decodifica sozinho, thumbnail confiavel."""
+    """IDR -> 24x24 RGB (1728 bytes). The IDR decodes standalone, so the thumbnail is reliable."""
     p = subprocess.run(
         ['ffmpeg', '-nostdin', '-v', 'quiet', '-f', 'h264', '-i', 'pipe:0',
          '-frames:v', '1', '-vf', 'scale=24:24,format=rgb24', '-f', 'rawvideo', 'pipe:1'],
@@ -103,13 +103,13 @@ def idr_thumb(clear):
 def _dist(a, b):
     return sum((x - y) * (x - y) for x, y in zip(a, b)) // len(a)
 
-# ---------------- roteador: demux por cadeia de frame_num ----------------
+# ---------------- router: demux by frame_num chain ----------------
 class Router:
     def __init__(self, rtsp_base, fps, thresh=3000, warmup=True, maxlens=3):
         self.base = rtsp_base; self.fps = fps; self.thresh = thresh
         self.warmup = warmup; self.maxlens = maxlens
-        self.slots = []            # cada: dict(cen,last_fn,last_sz,idrs,live,proc,idx)
-        self.log2fn = 8            # modulo do frame_num (lido do 1o SPS)
+        self.slots = []            # each: dict(cen,last_fn,last_sz,idrs,live,proc,idx)
+        self.log2fn = 8            # frame_num modulus (read from the 1st SPS)
         self._have_sps = False
         self.collide = 0; self.orphan = 0; self.routed = 0
 
@@ -120,7 +120,7 @@ class Router:
                   '-r', str(self.fps), '-f', 'h264', '-i', 'pipe:0', '-c:v', 'copy',
                   '-f', 'rtsp', '-rtsp_transport', 'tcp', path]
             s['proc'] = subprocess.Popen(ff, stdin=subprocess.PIPE)
-            log(f"[+] lente {s['idx'] + 1} -> {path}")
+            log(f"[+] lens {s['idx'] + 1} -> {path}")
         return s['proc']
 
     def _write(self, s, data):
@@ -130,7 +130,7 @@ class Router:
         try:
             proc.stdin.write(data); proc.stdin.flush()
         except (BrokenPipeError, OSError):
-            log(f"[!] ffmpeg da lente {s['idx'] + 1} caiu; reinicia no proximo quadro")
+            log(f"[!] ffmpeg for lens {s['idx'] + 1} died; restarting on next frame")
             try: proc.stdin.close()
             except Exception: pass
             s['proc'] = None
@@ -143,13 +143,13 @@ class Router:
             d = _dist(th, s['cen'])
             if d < bd: bd = d; best = s
         if best is not None and bd <= self.thresh:
-            best['cen'] = [(c * 4 + n) // 5 for c, n in zip(best['cen'], th)]  # EMA lenta
+            best['cen'] = [(c * 4 + n) // 5 for c, n in zip(best['cen'], th)]  # slow EMA
             return best
         if len(self.slots) < self.maxlens:
             s = dict(cen=th, last_fn=-1, last_sz=0, idrs=0, live=False,
                      proc=None, idx=len(self.slots))
             self.slots.append(s); return s
-        return best   # cheio: usa o mais proximo
+        return best   # full: use the nearest one
 
     def feed(self, clear):
         if not self._have_sps:
@@ -163,14 +163,14 @@ class Router:
             if s is None:
                 return
             s['idrs'] += 1
-            if s['idrs'] >= 2: s['live'] = True   # emite a partir do 2o IDR (warmup)
+            if s['idrs'] >= 2: s['live'] = True   # emit from the 2nd IDR (warmup)
             s['last_fn'] = 0; s['last_sz'] = len(clear)
             self.routed += 1
             self._write(s, clear)
         else:
             cand = [s for s in self.slots if s['last_fn'] == (fn - 1) & 0xff]
             if not cand:
-                self.orphan += 1; return           # sem cadeia: ignora (nao quebra)
+                self.orphan += 1; return           # no chain: skip (does not break anything)
             if len(cand) > 1:
                 self.collide += 1
                 s = min(cand, key=lambda s: abs(len(clear) - s['last_sz']))
@@ -188,18 +188,18 @@ class Router:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='pc203 cams3',
-                                 description='separa as 3 lentes em 3 feeds RTSP')
+                                 description='split the 3 lenses into 3 RTSP feeds')
     ap.add_argument('--rtsp-base', default='rtsp://127.0.0.1:8554/pc203')
     ap.add_argument('--fps', type=float, default=15.0)
     ap.add_argument('--lib', default=os.environ.get('PWSDK_LIB'))
     ap.add_argument('--thresh', type=int, default=3000,
-                    help='limiar de distancia de cena p/ separar lentes (24x24 RGB)')
+                    help='scene-distance threshold to separate lenses (24x24 RGB)')
     ap.add_argument('--no-warmup', action='store_true',
-                    help='emite desde o 1o IDR (startup pode ter ~1 GOP com artefato)')
+                    help='emit from the 1st IDR (startup may have ~1 GOP with artifacts)')
     args = ap.parse_args(argv)
-    assert args.lib, 'defina PWSDK_LIB ou --lib'
+    assert args.lib, 'set PWSDK_LIB or --lib'
 
-    log('[*] carregando libpwsdknative + chaves...')
+    log('[*] loading libpwsdknative + keys...')
     dec = PwDecryptor(args.lib); dec.setup(*KEY_DEFAULT_OLD); dec.setup(*KEY_DEFAULT)
 
     while True:
@@ -208,20 +208,20 @@ def main(argv=None):
             token = login(); mg = mgr_wake(token, stop)
             cam = wait_cam(20)
             if not cam:
-                log('[!] 16005 nao abriu; retry em 5s'); raise RuntimeError('no cam')
-            log('[+] 16005 conectado; demux por cadeia de frame_num...')
+                log('[!] 16005 did not open; retry in 5s'); raise RuntimeError('no cam')
+            log('[+] 16005 connected; demuxing by frame_num chain...')
             router = Router(args.rtsp_base, args.fps, args.thresh, not args.no_warmup)
             n = 0
             for fno, frame in stream_frames(cam, stop):
                 router.feed(dec.decrypt(frame))
                 n += 1
                 if n % 300 == 0:
-                    lentes = ', '.join(f"{s['idx']+1}:{'on' if s['live'] else 'warmup'}"
+                    lenses = ', '.join(f"{s['idx']+1}:{'on' if s['live'] else 'warmup'}"
                                        for s in router.slots)
-                    log(f'[*] {n} quadros | lentes[{lentes}] | '
-                        f'colisoes={router.collide} orfaos={router.orphan}')
+                    log(f'[*] {n} frames | lenses[{lenses}] | '
+                        f'collisions={router.collide} orphans={router.orphan}')
         except KeyboardInterrupt:
-            log('[*] encerrando'); stop.set(); break
+            log('[*] shutting down'); stop.set(); break
         except Exception as e:
             log(f'[!] {e}')
         finally:
@@ -230,7 +230,7 @@ def main(argv=None):
             for c in (cam, mg):
                 try: c and c.close()
                 except Exception: pass
-        log('[*] reconectando em 5s...'); time.sleep(5)
+        log('[*] reconnecting in 5s...'); time.sleep(5)
 
 if __name__ == '__main__':
     main()

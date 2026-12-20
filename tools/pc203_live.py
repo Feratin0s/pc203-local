@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """
-pc203_live.py — receiver PC203: decripta o stream da camera IPC360 Home e publica RTSP.
+pc203_live.py — PC203 receiver: decrypts the IPC360 Home camera stream and publishes RTSP.
 
-Fontes (source):
-  --source replay:ARQ   reproduz frames ja capturados (bin de mensagens 0x9c45) p/ testar o pipeline
-  --source live:IP:PORT  (FUTURO) conecta no 16005 da camera acordada
+Sources:
+  --source replay:FILE   replays already-captured frames (bin of 0x9c45 messages) to test the pipeline
+  --source live:IP:PORT  (FUTURE) connects to port 16005 of the woken camera
 
-Saida: empurra H264 Annex-B -> ffmpeg -> rtsp://.../<path>  (servido pelo mediamtx)
+Output: pushes H264 Annex-B -> ffmpeg -> rtsp://.../<path>  (served by mediamtx)
 
-Ex.:
+E.g.:
   # terminal 1:  ./mediamtx
   # terminal 2:
   PWSDK_LIB=.../libpwsdknative.so python pc203_live.py \
       --source replay:/.../cam2app_s35.bin --rtsp rtsp://127.0.0.1:8554/pc203 --fps 10
 """
 import os, sys, time, struct, collections, subprocess, argparse, signal, socket
-# script legado/referencia: usa o pacote pc203 que fica um nivel acima (raiz do projeto)
+# legacy/reference script: uses the pc203 package one level up (the project root)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from pc203.decrypt import PwDecryptor
 from pc203 import config as CFG
@@ -23,23 +23,23 @@ from pc203 import config as CFG
 MAGIC = b'\xcc\xdd\xee\xff'
 
 def mk_msg(typ, body, devtok):
-    """Monta uma mensagem do protocolo do 16005: magic+type+devtok+totallen+0+body.
-    devtok = 4 bytes na ordem do fio."""
+    """Build a 16005-protocol message: magic+type+devtok+totallen+0+body.
+    devtok = 4 bytes in wire order."""
     total = 20 + len(body)
     return MAGIC + struct.pack('<I', typ) + devtok + \
            struct.pack('<I', total) + b'\x00\x00\x00\x00' + body
 
 def source_live(ip, port, s1, s2, devtok, fl):
-    """Conecta no 16005 da camera (ja acordada), faz o handshake e gera frames remontados.
-    s1/s2/devtok/fl sao bytes de 4 na ORDEM DO FIO (ex.: s2=b'\\x52\\x67\\xdd\\x01')."""
+    """Connect to the camera's 16005 (already woken), do the handshake and yield reassembled frames.
+    s1/s2/devtok/fl are 4-byte values in WIRE ORDER (e.g. s2=b'\\x52\\x67\\xdd\\x01')."""
     sk = socket.create_connection((ip, port), timeout=10)
     sk.settimeout(15)
-    print(f'[*] conectado em {ip}:{port}; enviando handshake...', file=sys.stderr)
-    # 3x 0x9c41, 1x 0x9c4d, 3x 0x9c42  (igual ao app)
+    print(f'[*] connected to {ip}:{port}; sending handshake...', file=sys.stderr)
+    # 3x 0x9c41, 1x 0x9c4d, 3x 0x9c42  (same as the app)
     for _ in range(3): sk.sendall(mk_msg(0x9c41, s1 + s2 + fl, devtok))
     sk.sendall(mk_msg(0x9c4d, s2 + fl + b'\x01\x00\x01\x00' + s1, devtok))
     for _ in range(3): sk.sendall(mk_msg(0x9c42, s1 + s2 + fl, devtok))
-    # loop: recebe, extrai mensagens completas, remonta frames, manda keepalive
+    # loop: receive, extract complete messages, reassemble frames, send keepalive
     buf = bytearray(); fr = collections.OrderedDict(); tot = {}
     last_ka = time.time()
     while True:
@@ -52,9 +52,9 @@ def source_live(ip, port, s1, s2, devtok, fl):
         except socket.timeout:
             continue
         if not chunk:
-            print('[!] camera fechou a conexao', file=sys.stderr); break
+            print('[!] camera closed the connection', file=sys.stderr); break
         buf.extend(chunk)
-        # extrai mensagens completas
+        # extract complete messages
         i = 0
         while len(buf) - i >= 20:
             if buf[i:i+4] != MAGIC:
@@ -63,7 +63,7 @@ def source_live(ip, port, s1, s2, devtok, fl):
                 i = j; continue
             total = struct.unpack_from('<I', buf, i+12)[0]
             if total < 20 or total > 4_000_000: i += 4; continue
-            if len(buf) - i < total: break        # mensagem incompleta
+            if len(buf) - i < total: break        # incomplete message
             m = bytes(buf[i:i+total]); i += total
             typ = struct.unpack_from('<I', m, 4)[0]
             if typ != 0x9c45: continue
@@ -71,20 +71,20 @@ def source_live(ip, port, s1, s2, devtok, fl):
             fno = struct.unpack_from('<I', m, 32)[0]
             idx, t, vl = struct.unpack_from('<HHH', m, 40)
             fr.setdefault(fno, {})[idx] = m[48:48+vl]; tot[fno] = t
-            if len(fr[fno]) == t:                    # frame completo
+            if len(fr[fno]) == t:                    # complete frame
                 frame = b''.join(fr[fno][x] for x in sorted(fr[fno]))
                 del fr[fno]; del tot[fno]
                 yield frame
-            # limpa frames velhos presos (incompletos) p/ nao vazar memoria
+            # drop old stuck (incomplete) frames so memory does not leak
             if len(fr) > 60:
                 old = next(iter(fr)); del fr[old]; tot.pop(old, None)
         del buf[:i]
 
-KEY_DEFAULT     = (CFG.DECRYPT_KEY,     'default')      # chave = conta[:6] + deviceId
-KEY_DEFAULT_OLD = (CFG.DECRYPT_KEY_OLD, 'default_old')  # conta[:6] + uuid
+KEY_DEFAULT     = (CFG.DECRYPT_KEY,     'default')      # key = account[:6] + deviceId
+KEY_DEFAULT_OLD = (CFG.DECRYPT_KEY_OLD, 'default_old')  # account[:6] + uuid
 
 def parse_messages(buf):
-    """Gera mensagens 0x9c45 (fragmentos de video) de um buffer de bytes do 16005."""
+    """Yield 0x9c45 messages (video fragments) from a buffer of 16005 bytes."""
     i = 0; n = len(buf)
     while i + 20 <= n:
         t  = struct.unpack_from('<H', buf, i + 4)[0]
@@ -95,7 +95,7 @@ def parse_messages(buf):
             yield m
 
 def reassemble(messages):
-    """Agrupa fragmentos por numero de frame (fno@32), junta por idx@40. Pula audio (chid==3)."""
+    """Group fragments by frame number (fno@32), join by idx@40. Skip audio (chid==3)."""
     fr = collections.OrderedDict()
     tot = {}
     for m in messages:
@@ -105,30 +105,30 @@ def reassemble(messages):
         fr.setdefault(fno, {})[idx] = m[48:48 + ln]
         tot[fno] = t
     for fno, parts in sorted(fr.items()):
-        if len(parts) == tot[fno]:                       # so frames completos
+        if len(parts) == tot[fno]:                       # complete frames only
             yield fno, b''.join(parts[x] for x in sorted(parts))
 
 def source_replay(path):
-    """Le um .bin de mensagens capturadas e devolve a lista de frames remontados."""
+    """Read a .bin of captured messages and return the list of reassembled frames."""
     data = open(path, 'rb').read()
     return [f for _, f in reassemble(parse_messages(data))]
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--source', required=True, help='replay:ARQ  ou  live:IP:PORT')
+    ap.add_argument('--source', required=True, help='replay:FILE  or  live:IP:PORT')
     ap.add_argument('--rtsp',   default='rtsp://127.0.0.1:8554/pc203')
     ap.add_argument('--fps',    type=float, default=10.0)
     ap.add_argument('--lib',    default=os.environ.get('PWSDK_LIB'))
-    ap.add_argument('--loop',   action='store_true', help='repete o replay em loop (teste)')
-    ap.add_argument('--sess1',  default=CFG.SESS1, help='SESS1 = deviceId, 4 bytes ordem-do-fio (hex)')
-    ap.add_argument('--sess2',  default=CFG.SESS2, help='SESS2 = token de sessao, 4 bytes ordem-do-fio (hex)')
-    ap.add_argument('--devtok', default=CFG.DTOK,  help='devtok, 4 bytes ordem-do-fio (hex)')
-    ap.add_argument('--flag',   default='29000000', help='flag, 4 bytes ordem-do-fio (hex)')
-    ap.add_argument('--raw',    default=None, help='(debug) salva o stream cru recebido neste arquivo')
+    ap.add_argument('--loop',   action='store_true', help='repeat the replay in a loop (testing)')
+    ap.add_argument('--sess1',  default=CFG.SESS1, help='SESS1 = deviceId, 4 bytes wire-order (hex)')
+    ap.add_argument('--sess2',  default=CFG.SESS2, help='SESS2 = session token, 4 bytes wire-order (hex)')
+    ap.add_argument('--devtok', default=CFG.DTOK,  help='devtok, 4 bytes wire-order (hex)')
+    ap.add_argument('--flag',   default='29000000', help='flag, 4 bytes wire-order (hex)')
+    ap.add_argument('--raw',    default=None, help='(debug) save the raw received stream to this file')
     args = ap.parse_args()
-    assert args.lib, 'defina PWSDK_LIB ou --lib'
+    assert args.lib, 'set PWSDK_LIB or --lib'
 
-    print('[*] carregando libpwsdknative e instalando chaves...', file=sys.stderr)
+    print('[*] loading libpwsdknative and installing keys...', file=sys.stderr)
     dec = PwDecryptor(args.lib)
     dec.setup(*KEY_DEFAULT_OLD)
     dec.setup(*KEY_DEFAULT)
@@ -136,7 +136,7 @@ def main():
     kind, _, arg = args.source.partition(':')
     live = (kind == 'live')
 
-    # ffmpeg: le H264 Annex-B do stdin, publica RTSP (TCP) no mediamtx
+    # ffmpeg: read H264 Annex-B from stdin, publish RTSP (TCP) to mediamtx
     ff = ['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-fflags', '+genpts']
     if live:
         ff += ['-use_wallclock_as_timestamps', '1']
@@ -163,18 +163,18 @@ def main():
         except (BrokenPipeError, KeyboardInterrupt):
             pass
         except OSError as e:
-            print(f'[!] erro de socket: {e}', file=sys.stderr)
+            print(f'[!] socket error: {e}', file=sys.stderr)
         finally:
             if rawf: rawf.close()
             try: proc.stdin.close()
             except Exception: pass
             proc.wait()
-        print(f'[*] fim; {n} frames entregues', file=sys.stderr)
+        print(f'[*] done; {n} frames delivered', file=sys.stderr)
         return
 
     # --- replay ---
     frames = source_replay(arg)
-    print(f'[*] replay: {len(frames)} frames remontados', file=sys.stderr)
+    print(f'[*] replay: {len(frames)} reassembled frames', file=sys.stderr)
     print('[*] ffmpeg ->', args.rtsp, file=sys.stderr)
     proc = subprocess.Popen(ff, stdin=subprocess.PIPE)
     period = 1.0 / args.fps

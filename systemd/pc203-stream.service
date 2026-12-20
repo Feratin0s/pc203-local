@@ -6,7 +6,7 @@ Requires=mediamtx-pc203.service
 [Service]
 User=REPLACE_USER
 WorkingDirectory=/opt/pc203
-# --- imposta la TUA identita' camera + keystring (vedi README / pc203_keygen.py) ---
+# --- set YOUR camera identity + keystring (see README / pc203_keygen.py) ---
 Environment=PC203_TOKEN=REPLACE_TOKEN_HEX
 Environment=PC203_DEVICEID=REPLACE_DEVICEID
 Environment=PC203_SESS2=REPLACE_SESS2_HEX

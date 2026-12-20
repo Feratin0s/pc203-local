@@ -13,6 +13,6 @@ samples/
 *.csv
 0x*
 *.ab
-# segredos: montados em runtime, nunca no contexto de build
+# secrets: mounted at runtime, never in the build context
 credentials.json
 pw_templates/

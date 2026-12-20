@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-PC203 — ponto de entrada unico.
+PC203 — single entry point.
 
-Uso:
-  python run.py cams3      [--rtsp-base URL] [--fps N] [--lib .so]   # 3 lentes -> 3 feeds RTSP
-  python run.py standalone [--rtsp URL]      [--fps N] [--lib .so]   # 1 feed RTSP
+Usage:
+  python run.py cams3      [--rtsp-base URL] [--fps N] [--lib .so]   # 3 lenses -> 3 RTSP feeds
+  python run.py standalone [--rtsp URL]      [--fps N] [--lib .so]   # 1 RTSP feed
 
-A lib do fornecedor vem de PWSDK_LIB (env) ou --lib. As credenciais da camera ficam
-em credentials.json na raiz do projeto (copie de credentials.example.json). Ver README.
+The vendor lib comes from PWSDK_LIB (env) or --lib. The camera credentials live in
+credentials.json in the project root (copy it from credentials.example.json). See README.
 """
 import sys
 
@@ -22,7 +22,7 @@ def main():
     elif cmd == 'standalone':
         from pc203.standalone import main as run
     else:
-        print(f'subcomando desconhecido: {cmd!r}\n')
+        print(f'unknown subcommand: {cmd!r}\n')
         print(__doc__)
         sys.exit(2)
     run(rest)

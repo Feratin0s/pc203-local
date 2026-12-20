@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
-pc203/standalone.py — PC203: acorda a camera IPC360 Home pela nuvem (SEM o app),
-puxa o stream 1080p, decripta e publica em RTSP pro Frigate/VLC.
+pc203/standalone.py — PC203: wake the IPC360 Home camera via the cloud (WITHOUT the app),
+pull the 1080p stream, decrypt it and publish it over RTSP for Frigate/VLC.
 
-Fluxo (tudo texto puro, sem TLS):
-  1) LOGIN  18.230.172.57:19000  -> manda o frame 0x2789 capturado (pw_templates/login_2789.bin)
-            -> resposta da SESS2 (fixa = <SESS2>) + um mgr-token fresco.
-  2) MGR    54.232.194.52:19001  -> replica os pacotes capturados (pw_templates/mgr_tx.txt)
-            byte-a-byte, com o timing original, so trocando o mgr-token no 1o pacote.
-            Isso faz a camera abrir o listener local 16005. Mantem vivo com keepalive.
-  3) CAM    192.168.1.240:16005  -> handshake (SESS2) -> stream 0x9c45 -> decripta -> ffmpeg RTSP.
+Flow (all plaintext, no TLS):
+  1) LOGIN  18.230.172.57:19000  -> send the captured 0x2789 frame (pw_templates/login_2789.bin)
+            -> response carries the fixed SESS2 (= <SESS2>) plus a fresh mgr-token.
+  2) MGR    54.232.194.52:19001  -> replay the captured packets (pw_templates/mgr_tx.txt)
+            byte-for-byte, with the original timing, swapping only the mgr-token in the 1st packet.
+            This makes the camera open its local listener on 16005. Kept alive with keepalives.
+  3) CAM    192.168.1.240:16005  -> handshake (SESS2) -> 0x9c45 stream -> decrypt -> ffmpeg RTSP.
 
-Se os tokens guardados expirarem, recapture abrindo o app com o PCAPdroid e
-regenere pw_templates/ (ver PROJETO_PC203.md).
+If the stored tokens expire, recapture by opening the app with PCAPdroid and
+regenerate pw_templates/ (see PROJECT_PC203.md).
 """
 import os, sys, time, struct, socket, threading, subprocess, argparse, collections
 from .decrypt import PwDecryptor
@@ -23,12 +23,12 @@ MAGIC = b'\xcc\xdd\xee\xff'
 
 LOGIN  = ('18.230.172.57', 19000)
 MGR    = ('54.232.194.52', 19001)
-CAM_IP = CFG.CAM_IP   # IP local da camera (de credentials.json / env PC203_CAM_IP)
+CAM_IP = CFG.CAM_IP   # camera's local IP (from credentials.json / env PC203_CAM_IP)
 
-# handshake do 16005 (bytes na ordem do fio) — vindos de credentials.json (gitignored)
+# 16005 handshake (bytes in wire order) — come from credentials.json (gitignored)
 S1   = bytes.fromhex(CFG.SESS1)     # SESS1 = deviceId
-S2   = bytes.fromhex(CFG.SESS2)     # SESS2 = token FIXO do device
-DTOK = bytes.fromhex(CFG.DTOK)      # devtok do handshake
+S2   = bytes.fromhex(CFG.SESS2)     # SESS2 = device's FIXED token
+DTOK = bytes.fromhex(CFG.DTOK)      # handshake devtok
 FLAG = bytes.fromhex('29000000')
 
 KEY_DEFAULT     = (CFG.DECRYPT_KEY,     'default')
@@ -57,20 +57,20 @@ def load_mgr_pkts():
     return pk
 
 def login():
-    """Retorna o mgr-token fresco (bytes de 72). Confirma SESS2 fixa."""
+    """Return the fresh mgr-token (72 bytes). Confirms the fixed SESS2."""
     tx = open(os.path.join(TPL, 'login_2789.bin'), 'rb').read()
     s = socket.create_connection(LOGIN, timeout=8)
     s.sendall(tx); r = recvf(s, 8, 304); s.close()
     k = r.find(b'ZAAwA')
     if k < 0:
-        raise RuntimeError('login falhou: token nao veio (tokens guardados expiraram?)')
+        raise RuntimeError('login failed: token did not arrive (stored tokens expired?)')
     token = r[k:k+72]
     sess2 = r[4:8] if r[:4] != MAGIC else r[r.find(MAGIC)+20:r.find(MAGIC)+24]
-    log(f'[LOGIN] ok; mgr-token fresco ({token[:16].decode("latin1")}...)')
+    log(f'[LOGIN] ok; fresh mgr-token ({token[:16].decode("latin1")}...)')
     return token
 
 def mgr_wake(token, stop):
-    """Conecta no mgr, replica o trigger e mantem a conexao viva. Retorna o socket."""
+    """Connect to the mgr, replay the trigger and keep the connection alive. Return the socket."""
     pkts = load_mgr_pkts()
     p0 = bytearray(pkts[0][1]); p0[40:40+72] = token.ljust(72, b'\x00'); pkts[0] = (pkts[0][0], bytes(p0))
     ka = next((p for _, p in pkts if p[4:8] == b'\x01\x00\x00\x00'), None)
@@ -86,7 +86,7 @@ def mgr_wake(token, stop):
                 if ka and time.time() - last > 2:
                     mg.sendall(ka); last = time.time()
             except OSError: break
-    # replay do trigger (ate t=12), timing preservado (gaps <=2.5s)
+    # replay the trigger (up to t=12), timing preserved (gaps <=2.5s)
     prev = pkts[0][0]
     for t, pay in pkts:
         if t > 12: break
@@ -94,7 +94,7 @@ def mgr_wake(token, stop):
         if d > 0: time.sleep(d)
         try: mg.sendall(pay)
         except OSError: break
-    log('[MGR] trigger enviado; mantendo sessao viva (keepalive)')
+    log('[MGR] trigger sent; keeping the session alive (keepalive)')
     threading.Thread(target=hold, daemon=True).start()
     return mg
 
@@ -109,11 +109,11 @@ def wait_cam(secs=20):
     return None
 
 def stream_frames(cam, stop):
-    """Handshake + gera frames 1080p remontados do 16005 ate cair."""
+    """Handshake + yield reassembled 1080p frames from 16005 until it drops."""
     for _ in range(3): cam.sendall(mk(0x9c41, S1 + S2 + FLAG))
     cam.sendall(mk(0x9c4d, S2 + FLAG + b'\x01\x00\x01\x00' + S1))
     for _ in range(3): cam.sendall(mk(0x9c42, S1 + S2 + FLAG))
-    log('[CAM] handshake enviado; recebendo stream...')
+    log('[CAM] handshake sent; receiving stream...')
     buf = bytearray(); fr = collections.OrderedDict(); tot = {}; last_ka = time.time()
     cam.settimeout(5)
     while not stop.is_set():
@@ -123,7 +123,7 @@ def stream_frames(cam, stop):
             last_ka = time.time()
         try: d = cam.recv(65536)
         except socket.timeout: continue
-        if not d: log('[CAM] camera fechou'); return
+        if not d: log('[CAM] camera closed'); return
         buf.extend(d)
         i = 0
         while len(buf) - i >= 20:
@@ -150,15 +150,15 @@ def stream_frames(cam, stop):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='pc203 standalone',
-                                 description='acorda a camera e publica 1 feed RTSP')
+                                 description='wake the camera and publish 1 RTSP feed')
     ap.add_argument('--rtsp', default='rtsp://127.0.0.1:8554/pc203')
     ap.add_argument('--fps',  type=float, default=15.0)
     ap.add_argument('--lib',  default=os.environ.get('PWSDK_LIB'))
-    ap.add_argument('--once', action='store_true', help='nao reconecta (teste)')
+    ap.add_argument('--once', action='store_true', help='do not reconnect (testing)')
     args = ap.parse_args(argv)
-    assert args.lib, 'defina PWSDK_LIB ou --lib'
+    assert args.lib, 'set PWSDK_LIB or --lib'
 
-    log('[*] carregando libpwsdknative + chaves...')
+    log('[*] loading libpwsdknative + keys...')
     dec = PwDecryptor(args.lib); dec.setup(*KEY_DEFAULT_OLD); dec.setup(*KEY_DEFAULT)
 
     while True:
@@ -168,23 +168,23 @@ def main(argv=None):
             mg = mgr_wake(token, stop)
             cam = wait_cam(20)
             if not cam:
-                log('[!] 16005 nao abriu; tentando de novo em 5s'); raise RuntimeError('no cam')
-            log('[+] 16005 conectado')
+                log('[!] 16005 did not open; retrying in 5s'); raise RuntimeError('no cam')
+            log('[+] 16005 connected')
             def start_ff():
                 ff = ['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-fflags', '+genpts',
                       '-r', str(args.fps), '-f', 'h264', '-i', 'pipe:0', '-c:v', 'copy',
                       '-f', 'rtsp', '-rtsp_transport', 'tcp', args.rtsp]
                 return subprocess.Popen(ff, stdin=subprocess.PIPE)
             proc = start_ff()
-            log(f'[*] publicando em {args.rtsp}')
+            log(f'[*] publishing to {args.rtsp}')
             n = 0
             for fno, frame in stream_frames(cam, stop):
                 clear = dec.decrypt(frame)
                 try:
                     proc.stdin.write(clear); proc.stdin.flush()
                 except (BrokenPipeError, OSError):
-                    # ffmpeg/mediamtx caiu: reinicia SO o ffmpeg, mantem a sessao da camera
-                    log('[!] ffmpeg caiu; reiniciando so o ffmpeg (sem re-wake)')
+                    # ffmpeg/mediamtx died: restart ONLY ffmpeg, keep the camera session
+                    log('[!] ffmpeg died; restarting only ffmpeg (no re-wake)')
                     try: proc.stdin.close()
                     except Exception: pass
                     try: proc.wait(timeout=2)
@@ -194,9 +194,9 @@ def main(argv=None):
                     except Exception: pass
                 n += 1
                 if n == 1 or n % 100 == 0: log(f'[*] {n} frames')
-            log(f'[*] stream terminou ({n} frames)')
+            log(f'[*] stream ended ({n} frames)')
         except KeyboardInterrupt:
-            log('[*] encerrando'); stop.set(); break
+            log('[*] shutting down'); stop.set(); break
         except Exception as e:
             log(f'[!] {e}')
         finally:
@@ -209,7 +209,7 @@ def main(argv=None):
                 except Exception: pass
                 proc.wait()
         if args.once: break
-        log('[*] reconectando em 5s...'); time.sleep(5)
+        log('[*] reconnecting in 5s...'); time.sleep(5)
 
 if __name__ == '__main__':
     main()

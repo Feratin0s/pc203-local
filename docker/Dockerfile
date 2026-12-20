@@ -1,20 +1,20 @@
-# PC203 — container leve que acorda a camera IPC360, decripta o stream,
-# separa as lentes por cadeia de frame_num e publica 3 feeds RTSP pro Frigate.
+# PC203 — lightweight container that wakes the IPC360 camera, decrypts the stream,
+# splits the lenses by frame_num chain and publishes 3 RTSP feeds for Frigate.
 #
-# Build (a partir da RAIZ do projeto):
+# Build (from the project ROOT):
 #   docker build -f docker/Dockerfile -t pc203-3cams .
-# Os tokens (pw_templates/) NAO entram na imagem: sao montados em runtime (ver compose).
+# The tokens (pw_templates/) do NOT go into the image: they are mounted at runtime (see compose).
 
-# ---------- stage 1: baixa binarios estaticos (ffmpeg + mediamtx) ----------
+# ---------- stage 1: fetch static binaries (ffmpeg + mediamtx) ----------
 FROM debian:12-slim AS fetch
 RUN apt-get update && apt-get install -y --no-install-recommends \
         curl xz-utils ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /dl
-# ffmpeg estatico (BtbN, hospedado no GitHub)
+# static ffmpeg (BtbN, hosted on GitHub)
 RUN curl -fsSL -o ff.tar.xz \
       https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz \
  && tar xf ff.tar.xz && cp ffmpeg-*/bin/ffmpeg /usr/local/bin/ffmpeg && chmod +x /usr/local/bin/ffmpeg
-# mediamtx (servidor RTSP, binario Go estatico)
+# mediamtx (RTSP server, static Go binary)
 ARG MTX_VER=v1.9.3
 RUN curl -fsSL -o mtx.tar.gz \
       https://github.com/bluenviron/mediamtx/releases/download/${MTX_VER}/mediamtx_${MTX_VER}_linux_amd64.tar.gz \
@@ -22,7 +22,7 @@ RUN curl -fsSL -o mtx.tar.gz \
 
 # ---------- stage 2: runtime ----------
 FROM python:3.12-slim
-# deps do decriptador: unicorn (emula ARM64) + pyelftools (le a .so)
+# decryptor deps: unicorn (emulates ARM64) + pyelftools (reads the .so)
 RUN pip install --no-cache-dir unicorn==2.1.1 pyelftools==0.31
 COPY --from=fetch /usr/local/bin/ffmpeg   /usr/local/bin/ffmpeg
 COPY --from=fetch /usr/local/bin/mediamtx /usr/local/bin/mediamtx

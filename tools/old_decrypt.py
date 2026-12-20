@@ -120,7 +120,7 @@ out=bytearray()
 for d in frames[0]:
     fl=seiflag(d)
     if fl is None: out+=d; continue
-    DTf=(fl>>3)&0xff            # datatype e' por-frame (do mask do SEI), nao global
+    DTf=(fl>>3)&0xff            # datatype is per-frame (from the SEI mask), not global
     if DTf==0: DTf=DT
     set_stored(fl)
     uc.mem_write(BUF,bytes(d)+b'\0'*64)

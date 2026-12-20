@@ -1,10 +1,10 @@
 'use strict';
-// Hook su pw_seEncryption per vedere come si monta la keystring video.
+// Hook on pw_seEncryption to see how the video keystring is built.
 // pw_seEncryption(char* in1, char* in2, char* out, int len)
-//   in1 = user+MAC, in2 = user+ID (osservati), out = buffer risultato, len >= 21
+//   in1 = user+MAC, in2 = user+ID (observed), out = result buffer, len >= 21
 var LIB = 'libpwnativenetsdk.so';
 var MANGLED = '_Z15pw_seEncryptionPcS_S_i';
-var OFFSET = 0x1c5e50;   // indirizzo nella .so (thumb)
+var OFFSET = 0x1c5e50;   // address in the .so (thumb)
 
 function resolve() {
   try { var a = Module.findExportByName(LIB, MANGLED); if (a) return a; } catch (e) {}
@@ -43,6 +43,6 @@ function install() {
 }
 
 if (!install()) {
-  console.log('[.] libreria non ancora caricata, attendo...');
+  console.log('[.] library not loaded yet, waiting...');
   var iv = setInterval(function () { if (install()) clearInterval(iv); }, 300);
 }

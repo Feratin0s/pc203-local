@@ -1,13 +1,13 @@
 """
-pc203/decrypt.py — decriptador reutilizavel do stream IPC360 Home (PDS_DESECU::DeSecurity),
-rodando a libpwsdknative.so real dentro do Unicorn (emulador ARM64).
+pc203/decrypt.py — reusable decryptor for the IPC360 Home stream (PDS_DESECU::DeSecurity),
+running the real libpwsdknative.so inside Unicorn (ARM64 emulator).
 
-Uso:
+Usage:
     from pc203.decrypt import PwDecryptor
-    dec = PwDecryptor('/caminho/libpwsdknative.so')
-    dec.setup('<DECRYPT_KEY>', 'default')          # chave = <CONTA6>(conta) + deviceId
-    dec.setup('<DECRYPT_KEY_OLD>', 'default_old')     # (opcional) 2o slot
-    frame_claro = dec.decrypt(frame_bytes)             # por frame remontado
+    dec = PwDecryptor('/path/libpwsdknative.so')
+    dec.setup('<DECRYPT_KEY>', 'default')              # key = <ACCOUNT6>(account) + deviceId
+    dec.setup('<DECRYPT_KEY_OLD>', 'default_old')      # (optional) 2nd slot
+    clear_frame = dec.decrypt(frame_bytes)             # per reassembled frame
 """
 import struct
 from elftools.elf.elffile import ELFFile
@@ -24,13 +24,13 @@ class PwDecryptor:
         for s in loads:
             f.seek(s['p_offset']); d = f.read(s['p_filesz'])
             img[s['p_vaddr']:s['p_vaddr'] + len(d)] = d
-        # offsets auto-derivados dos simbolos (robusto p/ qualquer build)
+        # offsets auto-derived from symbols (robust across any build)
         sym = e.get_section_by_name('.symtab') or e.get_section_by_name('.dynsym')
         def sv(n): return next(s['st_value'] for s in sym.iter_symbols() if s.name == n)
         self.CTOR   = sv('_ZN10PDS_DESECUC2Ev')
         self.RESETP = sv('_ZN10PDS_DESECU9ResetPswdEPcS0_')
         self.DESEC  = sv('_ZN10PDS_DESECU10DeSecurityEPhii')
-        # relocacoes -> externs viram sentinelas
+        # relocations -> externs become sentinels
         SENT = 0xE0000000; self.externs = {}; ebn = {}; nx = [SENT]
         def gs(nm):
             if nm not in ebn:
@@ -49,7 +49,7 @@ class PwDecryptor:
                         struct.pack_into('<Q', img, off, s['st_value'])
                     else:
                         struct.pack_into('<Q', img, off, gs(s.name if s else '?'))
-        # mapa de memoria
+        # memory map
         self.STACK = 0x7fff0000; STKSZ = 0x400000
         self.HEAP = 0x90000000; HEAPSZ = 0x8000000
         self.SCR = 0xC0000000; self.RET = 0xDEAD0000
@@ -62,12 +62,12 @@ class PwDecryptor:
         uc.mem_map(0xE0000000, 0x10000)
         self.uc = uc; self.brk = self.HEAP + 0x1000
         uc.hook_add(UC_HOOK_CODE, self._exth, begin=0xE0000000, end=0xE0010000)
-        # enderecos de trabalho
+        # working addresses
         self.PDS = self.SCR + 0x2000
         self.CODEA = self.SCR + 0x1100
         self.PSWA = self.SCR + 0x1000
         self.BUF = self.SCR + 0x10000
-        self.BUFSZ = 0x380000  # ate ~3.6MB por frame
+        self.BUFSZ = 0x380000  # up to ~3.6MB per frame
 
     def _exth(self, uc, addr, sz, ud):
         if not (0xE0000000 <= addr < 0xE0010000): return
@@ -101,7 +101,7 @@ class PwDecryptor:
             ret = 0
         elif 'stack_chk' in nm:
             raise Exception('stack_chk_fail')
-        # resto (android_log, pthread, etc): no-op ret=0
+        # everything else (android_log, pthread, etc): no-op ret=0
         uc.reg_write(UC_ARM64_REG_X0, ret)
         uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_LR))
 
@@ -118,8 +118,8 @@ class PwDecryptor:
         return self.uc.reg_read(UC_ARM64_REG_X0)
 
     def setup(self, rawcode, codetype='default'):
-        """Instala a chave. Chame 1x por codetype (default e/ou default_old)."""
-        # ctor so na primeira vez
+        """Install the key. Call once per codetype (default and/or default_old)."""
+        # ctor only on the first call
         if not getattr(self, '_ctor_done', False):
             self.uc.mem_write(self.PDS, b'\0' * 0x400)
             self._call(self.CTOR, [self.PDS])
@@ -129,7 +129,7 @@ class PwDecryptor:
         return self._call(self.RESETP, [self.PDS, self.PSWA, self.CODEA])
 
     def decrypt(self, frame):
-        """Decripta um frame remontado (bytes) e devolve os bytes em claro."""
+        """Decrypt a reassembled frame (bytes) and return the cleartext bytes."""
         n = len(frame)
         assert n <= self.BUFSZ, f'frame {n} > BUFSZ'
         self.uc.mem_write(self.BUF, bytes(frame) + b'\0' * 64)
@@ -155,4 +155,4 @@ if __name__ == '__main__':
     t0 = time.time()
     for d in frames: dec.decrypt(d)
     dt = time.time() - t0
-    print(f'{len(frames)} frames em {dt:.2f}s = {dt/len(frames)*1000:.0f} ms/frame (~{len(frames)/dt:.1f} fps)')
+    print(f'{len(frames)} frames in {dt:.2f}s = {dt/len(frames)*1000:.0f} ms/frame (~{len(frames)/dt:.1f} fps)')

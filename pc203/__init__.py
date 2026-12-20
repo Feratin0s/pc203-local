@@ -1,8 +1,8 @@
-"""PC203 — acesso local (sem nuvem) a camera IPC360 Home de 3 lentes.
+"""PC203 — local (cloud-free) access to a triple-lens IPC360 Home camera.
 
-Modulos:
-  config      le credentials.json (chaves/tokens) e resolve pw_templates/
+Modules:
+  config      reads credentials.json (keys/tokens) and resolves pw_templates/
   decrypt     decryptor PDS_DESECU::DeSecurity (libpwsdknative.so via Unicorn)
-  standalone  acorda a camera pela nuvem, decripta, publica 1 feed RTSP
-  cams3       separa as 3 lentes (demux por frame_num) -> 3 feeds RTSP
+  standalone  wakes the camera through the cloud, decrypts, publishes 1 RTSP feed
+  cams3       splits the 3 lenses (frame_num demux) -> 3 RTSP feeds
 """

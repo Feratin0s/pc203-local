@@ -1,16 +1,16 @@
 #!/bin/bash
-# Sobe o servidor RTSP (mediamtx) e o forwarder (run.py cams3). Se qualquer um cair,
-# sai pra o Docker reiniciar o container (restart: unless-stopped).
+# Start the RTSP server (mediamtx) and the forwarder (run.py cams3). If either one dies,
+# exit so Docker restarts the container (restart: unless-stopped).
 set -u
 
 if [ ! -f /app/credentials.json ]; then
-  echo "[entrypoint] ERRO: /app/credentials.json nao encontrado." >&2
-  echo "[entrypoint] Monte as credenciais:  -v ./credentials.json:/app/credentials.json:ro" >&2
+  echo "[entrypoint] ERROR: /app/credentials.json not found." >&2
+  echo "[entrypoint] Mount the credentials:  -v ./credentials.json:/app/credentials.json:ro" >&2
   exit 1
 fi
 if [ ! -f /app/pw_templates/login_2789.bin ]; then
-  echo "[entrypoint] ERRO: /app/pw_templates/login_2789.bin nao encontrado." >&2
-  echo "[entrypoint] Monte os tokens:  -v ./pw_templates:/app/pw_templates:ro" >&2
+  echo "[entrypoint] ERROR: /app/pw_templates/login_2789.bin not found." >&2
+  echo "[entrypoint] Mount the tokens:  -v ./pw_templates:/app/pw_templates:ro" >&2
   exit 1
 fi
 
@@ -21,9 +21,9 @@ sleep 1
 python3 /app/run.py cams3 --rtsp-base "${RTSP_BASE}" --fps "${FPS}" &
 APP=$!
 
-# encerra limpo em stop
+# clean shutdown on stop
 trap 'kill "$MTX" "$APP" 2>/dev/null' TERM INT
-# sai quando QUALQUER um dos dois terminar
+# exit when EITHER of the two ends
 wait -n "$MTX" "$APP"
 code=$?
 kill "$MTX" "$APP" 2>/dev/null

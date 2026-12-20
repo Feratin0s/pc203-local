@@ -81,7 +81,7 @@ def parse_messages(data):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Extrai mensagens 0x9c45 de um PCAP para cam2app.bin"
+        description="Extract 0x9c45 messages from a PCAP into cam2app.bin"
     )
     parser.add_argument("pcap")
     parser.add_argument("-o", "--output", default="cam2app.bin")
@@ -106,7 +106,7 @@ def main():
             candidates.append((video_count, key, data, messages))
 
     if not candidates:
-        raise SystemExit("Nenhuma mensagem 0x9c45 encontrada.")
+        raise SystemExit("No 0x9c45 message found.")
 
     candidates.sort(reverse=True, key=lambda item: item[0])
     video_count, (stream, source), data, messages = candidates[0]
@@ -119,10 +119,10 @@ def main():
 
     print("PCAP:", args.pcap)
     print("TCP stream:", stream)
-    print("Origem:", source)
-    print("Mensagens 0x9c45:", len(video_messages))
-    print("Arquivo:", args.output)
-    print("Tamanho:", sum(len(message) for message in video_messages), "bytes")
+    print("Source:", source)
+    print("0x9c45 messages:", len(video_messages))
+    print("File:", args.output)
+    print("Size:", sum(len(message) for message in video_messages), "bytes")
 
 
 if __name__ == "__main__":

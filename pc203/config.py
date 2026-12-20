@@ -1,20 +1,20 @@
 """
-pc203.config — carrega os dados da SUA camera de `credentials.json` (gitignored) e
-resolve o caminho da pasta de tokens `pw_templates/`.
+pc203.config — loads your camera's data from `credentials.json` (gitignored) and
+resolves the path to the token folder `pw_templates/`.
 
-NAO guarda segredo: so le arquivos. Caminhos procurados (nesta ordem):
-  credentials.json : env PC203_CREDENTIALS  ->  <raiz>/credentials.json
-  pw_templates/    : env PC203_TEMPLATES    ->  <raiz>/pw_templates
+Holds NO secrets: it only reads files. Paths searched (in this order):
+  credentials.json : env PC203_CREDENTIALS  ->  <root>/credentials.json
+  pw_templates/    : env PC203_TEMPLATES    ->  <root>/pw_templates
 
-<raiz> = a pasta que contem o pacote `pc203/` (a raiz do projeto, no uso local; /app
-no container). Para rodar, copie o template na RAIZ do projeto e preencha:
+<root> = the folder that contains the `pc203/` package (the project root in local use;
+/app in the container). To run, copy the template in the project ROOT and fill it in:
 
-    cp credentials.example.json credentials.json   # e edite
+    cp credentials.example.json credentials.json   # then edit it
 """
 import json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))   # .../pc203
-ROOT = os.path.abspath(os.path.join(HERE, '..'))     # raiz do projeto
+ROOT = os.path.abspath(os.path.join(HERE, '..'))     # project root
 
 def _first(paths):
     return next((p for p in paths if p and os.path.exists(p)), None)
@@ -22,8 +22,8 @@ def _first(paths):
 _CRED = _first([os.environ.get('PC203_CREDENTIALS'),
                 os.path.join(ROOT, 'credentials.json')])
 if _CRED is None:
-    sys.exit('Falta credentials.json na raiz do projeto — copie de '
-             'credentials.example.json e preencha (ver README). Ou use PC203_CREDENTIALS.')
+    sys.exit('Missing credentials.json in the project root — copy it from '
+             'credentials.example.json and fill it in (see README). Or set PC203_CREDENTIALS.')
 
 with open(_CRED, encoding='utf-8') as _f:
     _c = json.load(_f)
@@ -31,7 +31,7 @@ with open(_CRED, encoding='utf-8') as _f:
 def _req(k):
     v = _c.get(k)
     if not v:
-        sys.exit(f'credentials.json: campo obrigatorio "{k}" vazio ou faltando.')
+        sys.exit(f'credentials.json: required field "{k}" is empty or missing.')
     return v
 
 DECRYPT_KEY     = _req('decrypt_key')

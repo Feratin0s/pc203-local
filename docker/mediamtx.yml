@@ -1,4 +1,4 @@
-# Config minima do mediamtx: so RTSP (TCP), sem HLS/RTMP/WebRTC/SRT/API.
+# Minimal mediamtx config: RTSP (TCP) only, no HLS/RTMP/WebRTC/SRT/API.
 logLevel: info
 logDestinations: [stdout]
 
@@ -15,7 +15,7 @@ metrics: no
 pprof: no
 playback: no
 
-# aceita publish/read anonimo em qualquer caminho (pc203_1, pc203_2, pc203_3)
+# allow anonymous publish/read on any path (pc203_1, pc203_2, pc203_3)
 pathDefaults:
   source: publisher
 paths:
