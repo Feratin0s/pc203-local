@@ -1,10 +1,13 @@
 """
 pw_config.py — carrega os dados da SUA camera de `credentials.json` (gitignored).
 
-NAO guarda segredo nenhum: so le o `credentials.json` que fica ao lado deste arquivo.
-Para rodar, copie o template e preencha:
+NAO guarda segredo nenhum: so le o `credentials.json`. Procura, nesta ordem:
+  1) env PC203_CREDENTIALS (caminho explicito)
+  2) <raiz do projeto>/credentials.json   (layout local: ao lado de emu_home/)
+  3) <mesma pasta deste arquivo>/credentials.json   (layout do container: tudo em /app)
 
-    cd emu_home
+Para rodar, copie o template na RAIZ do projeto e preencha:
+
     cp credentials.example.json credentials.json
     # edite credentials.json com os dados da sua camera (ver README)
 
@@ -13,11 +16,16 @@ Os scripts fazem `import pw_config as CFG` e usam CFG.DECRYPT_KEY, CFG.SESS1, et
 import json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-_PATH = os.path.join(HERE, 'credentials.json')
+_CANDS = [
+    os.environ.get('PC203_CREDENTIALS'),
+    os.path.join(HERE, '..', 'credentials.json'),   # raiz do projeto (local)
+    os.path.join(HERE, 'credentials.json'),          # mesma pasta (container)
+]
+_PATH = next((p for p in _CANDS if p and os.path.exists(p)), None)
 
-if not os.path.exists(_PATH):
-    sys.exit('Falta emu_home/credentials.json — copie de credentials.example.json e '
-             'preencha com os dados da SUA camera (ver README).')
+if _PATH is None:
+    sys.exit('Falta credentials.json — copie de credentials.example.json (na raiz do '
+             'projeto) e preencha com os dados da SUA camera. Ou aponte PC203_CREDENTIALS.')
 
 with open(_PATH, encoding='utf-8') as _f:
     _c = json.load(_f)

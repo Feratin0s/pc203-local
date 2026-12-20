@@ -28,12 +28,11 @@
 
 ## Configuração — `credentials.json`
 
-Os dados da **sua** câmera ficam em `emu_home/credentials.json` (está no `.gitignore`).
-Copie o template e preencha:
+Os dados da **sua** câmera ficam em `credentials.json` **na raiz do projeto** (está no
+`.gitignore`). Copie o template e preencha:
 
 ```bash
-cd emu_home
-cp credentials.example.json credentials.json   # e edite credentials.json
+cp credentials.example.json credentials.json   # na raiz; depois edite credentials.json
 ```
 
 ```json
@@ -71,7 +70,7 @@ PWSDK_LIB=lib_so/libpwsdknative.so python3 emu_home/pw_3cams.py \
 Ou tudo em container (recomendado, roda no servidor do Frigate):
 
 ```bash
-cd docker && docker compose up -d --build          # detalhes em docker/README.md
+docker compose up -d --build          # na raiz do projeto; detalhes em docker/README.md
 ```
 
 ---
