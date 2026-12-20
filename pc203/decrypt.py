@@ -1,9 +1,9 @@
 """
-pw_decrypt.py — decriptador reutilizavel do stream IPC360 Home (PDS_DESECU::DeSecurity),
+pc203/decrypt.py — decriptador reutilizavel do stream IPC360 Home (PDS_DESECU::DeSecurity),
 rodando a libpwsdknative.so real dentro do Unicorn (emulador ARM64).
 
 Uso:
-    from pw_decrypt import PwDecryptor
+    from pc203.decrypt import PwDecryptor
     dec = PwDecryptor('/caminho/libpwsdknative.so')
     dec.setup('<DECRYPT_KEY>', 'default')          # chave = <CONTA6>(conta) + deviceId
     dec.setup('<DECRYPT_KEY_OLD>', 'default_old')     # (opcional) 2o slot

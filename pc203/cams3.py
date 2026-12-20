@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-pw_3cams.py — PC203: acorda a camera, puxa o stream (que MULTIPLEXA as lentes num
+pc203/cams3.py — PC203: acorda a camera, puxa o stream (que MULTIPLEXA as lentes num
 socket so) e SEPARA em feeds RTSP estaveis (/pc203_1, /pc203_2, /pc203_3) pro Frigate.
 
 Como funciona (descoberto por engenharia reversa do stream):
@@ -17,13 +17,12 @@ Como funciona (descoberto por engenharia reversa do stream):
   por isso cada feed so comeca a emitir a partir do 2o IDR da sua lente (warmup),
   garantindo que o Frigate receba uma cadeia limpa desde o primeiro quadro.
 
-Reaproveita o wake/stream do pw_standalone.py.
+Reaproveita o wake/stream do pc203/standalone.py.
 """
 import os, sys, time, struct, subprocess, argparse, threading
-HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-from pw_standalone import (login, mgr_wake, wait_cam, stream_frames,
-                           KEY_DEFAULT, KEY_DEFAULT_OLD, log)
-from pw_decrypt import PwDecryptor
+from .standalone import (login, mgr_wake, wait_cam, stream_frames,
+                         KEY_DEFAULT, KEY_DEFAULT_OLD, log)
+from .decrypt import PwDecryptor
 
 # ---------------- parser minimo de H.264 (start codes + Exp-Golomb) ----------------
 class _BR:
@@ -187,8 +186,9 @@ class Router:
                 try: s['proc'].stdin.close(); s['proc'].wait(timeout=3)
                 except Exception: pass
 
-def main():
-    ap = argparse.ArgumentParser()
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog='pc203 cams3',
+                                 description='separa as 3 lentes em 3 feeds RTSP')
     ap.add_argument('--rtsp-base', default='rtsp://127.0.0.1:8554/pc203')
     ap.add_argument('--fps', type=float, default=15.0)
     ap.add_argument('--lib', default=os.environ.get('PWSDK_LIB'))
@@ -196,7 +196,7 @@ def main():
                     help='limiar de distancia de cena p/ separar lentes (24x24 RGB)')
     ap.add_argument('--no-warmup', action='store_true',
                     help='emite desde o 1o IDR (startup pode ter ~1 GOP com artefato)')
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     assert args.lib, 'defina PWSDK_LIB ou --lib'
 
     log('[*] carregando libpwsdknative + chaves...')

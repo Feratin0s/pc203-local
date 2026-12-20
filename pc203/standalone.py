@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-pw_standalone.py — PC203: acorda a camera IPC360 Home pela nuvem (SEM o app),
+pc203/standalone.py — PC203: acorda a camera IPC360 Home pela nuvem (SEM o app),
 puxa o stream 1080p, decripta e publica em RTSP pro Frigate/VLC.
 
 Fluxo (tudo texto puro, sem TLS):
@@ -15,16 +15,10 @@ Se os tokens guardados expirarem, recapture abrindo o app com o PCAPdroid e
 regenere pw_templates/ (ver PROJETO_PC203.md).
 """
 import os, sys, time, struct, socket, threading, subprocess, argparse, collections
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)   # garante import do pw_decrypt mesmo com python -I
-from pw_decrypt import PwDecryptor
-try:
-    import pw_config as CFG
-except ImportError:
-    sys.exit('Falta emu_home/pw_config.py — copie de pw_config.example.py e preencha '
-             'com os dados da SUA camera (ver README).')
+from .decrypt import PwDecryptor
+from . import config as CFG
 
-TPL  = os.path.join(HERE, 'pw_templates')
+TPL   = CFG.TEMPLATES_DIR
 MAGIC = b'\xcc\xdd\xee\xff'
 
 LOGIN  = ('18.230.172.57', 19000)
@@ -154,13 +148,14 @@ def stream_frames(cam, stop):
                 old = next(iter(fr)); del fr[old]; tot.pop(old, None)
         del buf[:i]
 
-def main():
-    ap = argparse.ArgumentParser()
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog='pc203 standalone',
+                                 description='acorda a camera e publica 1 feed RTSP')
     ap.add_argument('--rtsp', default='rtsp://127.0.0.1:8554/pc203')
     ap.add_argument('--fps',  type=float, default=15.0)
     ap.add_argument('--lib',  default=os.environ.get('PWSDK_LIB'))
     ap.add_argument('--once', action='store_true', help='nao reconecta (teste)')
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     assert args.lib, 'defina PWSDK_LIB ou --lib'
 
     log('[*] carregando libpwsdknative + chaves...')
