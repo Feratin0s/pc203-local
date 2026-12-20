@@ -7,7 +7,7 @@ Container leve que:
 4. publica **feeds RTSP estáveis** (`/pc203_1`, `/pc203_2`, `/pc203_3`) que o Frigate
    enxerga como câmeras normais.
 
-Tudo num processo só: `mediamtx` (servidor RTSP) + `pw_3cams.py` (forwarder em Python).
+Tudo num processo só: `mediamtx` (servidor RTSP) + `run.py cams3` (forwarder em Python).
 
 ---
 
@@ -34,7 +34,7 @@ Frigate uma cadeia limpa desde o 1º quadro.
 ## Rodar
 
 A partir da **raiz do projeto** (precisa de `credentials.json` e da pasta
-`emu_home/pw_templates/` com os tokens):
+`pw_templates/` com os tokens, ambos na raiz):
 
 ```bash
 docker compose up -d --build
@@ -94,7 +94,7 @@ voltar. Confira pelos snapshots qual é qual e ajuste os nomes no Frigate.
 
 ## Tokens (importante)
 
-Os arquivos `emu_home/pw_templates/` (`login_2789.bin`, `mgr_tx.txt`) contêm **tokens de
+Os arquivos `pw_templates/` (`login_2789.bin`, `mgr_tx.txt`) contêm **tokens de
 login/mgr da conta** — são **montados em runtime** (`:ro`) e **nunca entram na imagem**.
 
 Quando **expirarem** (o log mostra `login falhou: token nao veio`), recapture:

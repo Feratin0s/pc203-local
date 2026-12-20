@@ -11,14 +11,20 @@
 
 ## O que este fork adiciona
 
-| arquivo | o que faz |
+Um único ponto de entrada na raiz (`run.py`) e o código no pacote `pc203/`:
+
+| caminho | o que faz |
 |---|---|
-| `emu_home/pw_decrypt.py`    | decryptor `PDS_DESECU::DeSecurity` rodando `libpwsdknative.so` no Unicorn |
-| `emu_home/pw_standalone.py` | acorda a câmera pela nuvem (login→mgr→16005), decripta, publica **1** feed RTSP |
-| `emu_home/pw_3cams.py`      | **separa as 3 lentes** → **3** feeds RTSP (`/pc203_1`, `_2`, `_3`) |
-| `docker/`                   | container leve (mediamtx + forwarder + ffmpeg) pra rodar no servidor do Frigate |
-| `PROJETO_PC203.md`          | writeup completo (PT) do RE: protocolo, crypto, wake, demux |
-| `HARDWARE_NOTES.md`         | notas de hardware/protocolo |
+| `run.py`               | ponto de entrada: `run.py cams3` (3 lentes) ou `run.py standalone` (1 feed) |
+| `pc203/decrypt.py`     | decryptor `PDS_DESECU::DeSecurity` rodando `libpwsdknative.so` no Unicorn |
+| `pc203/standalone.py`  | acorda a câmera pela nuvem (login→mgr→16005), decripta, publica **1** feed RTSP |
+| `pc203/cams3.py`       | **separa as 3 lentes** → **3** feeds RTSP (`/pc203_1`, `_2`, `_3`) |
+| `pc203/config.py`      | lê `credentials.json` e resolve `pw_templates/` |
+| `docker/`              | container leve (mediamtx + forwarder + ffmpeg) pra rodar no servidor do Frigate |
+| `tools/`               | scripts de RE/exploração (referência) |
+| `original/`            | projeto original do AndreaITAL (outra câmera, PC203/PD203L-Y1) |
+| `PROJETO_PC203.md`     | writeup completo (PT) do RE: protocolo, crypto, wake, demux |
+| `HARDWARE_NOTES.md`    | notas de hardware/protocolo |
 
 **Por que a "tela verde" e como foi resolvida:** as 3 lentes vêm multiplexadas num socket só,
 **sem campo de lente no protocolo**. Cada lente é um encoder H.264 com a sua própria cadeia de
@@ -56,14 +62,14 @@ cp credentials.example.json credentials.json   # na raiz; depois edite credentia
 | `cam_ip`          | IP local da câmera na sua LAN |
 
 Esses valores saem da captura do tráfego do app com o **PCAPdroid** (passo a passo em
-`PROJETO_PC203.md`). Os tokens de sessão em `emu_home/pw_templates/` também são locais e
+`PROJETO_PC203.md`). Os tokens de sessão em `pw_templates/` (na raiz) também são locais e
 gitignored. Você fornece a `lib_so/libpwsdknative.so` extraída do **seu** próprio app.
 
 ## Rodar
 
 ```bash
 # deps: ffmpeg + python (unicorn, pyelftools) — ver requirements.txt
-PWSDK_LIB=lib_so/libpwsdknative.so python3 emu_home/pw_3cams.py \
+PWSDK_LIB=lib_so/libpwsdknative.so python3 run.py cams3 \
     --rtsp-base rtsp://127.0.0.1:8554/pc203        # precisa de um mediamtx em :8554
 ```
 

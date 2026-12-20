@@ -19,16 +19,16 @@ Validado com frame ao vivo (timestamp atual, sem verde) e feed RTSP estável (~2
 cd <pasta do mediamtx> && ./mediamtx mediamtx.yml      # escuta em :8554
 
 # 2) o receiver standalone (login -> acorda camera -> stream -> decripta -> RTSP)
-cd ~/Desktop/pc203-local/emu_home
+cd ~/Desktop/pc203-local
 PWSDK_LIB=<caminho>/libpwsdknative.so \
-  python3 pw_standalone.py --rtsp rtsp://127.0.0.1:8554/pc203
+  python3 run.py standalone --rtsp rtsp://127.0.0.1:8554/pc203
 # reconecta sozinho se cair. Ctrl+C pra parar.
 ```
 
 - **Ver no VLC (no Kali):** `rtsp://127.0.0.1:8554/pc203`
 - **Frigate / outra máquina:** `rtsp://192.168.1.187:8554/pc203`  (IP do Kali na LAN)
 
-### Como funciona o `pw_standalone.py` (resumo)
+### Como funciona o `pc203/standalone.py` (resumo)
 
 1. **Login** `18.230.172.57:19000` (texto puro): manda o frame `0x2789` guardado
    (`pw_templates/login_2789.bin`, com seus tokens) → recebe **SESS2 = `<SESS2>`**
@@ -49,7 +49,7 @@ PWSDK_LIB=<caminho>/libpwsdknative.so \
 - Erros `h264 ... MB` no log do ffmpeg ao conectar são de entrar no meio do GOP; somem no keyframe,
   o Frigate lida bem com isso.
 
-### 3 LENTES SEPARADAS ✅ — `pw_3cams.py` (demux por cadeia de `frame_num`)
+### 3 LENTES SEPARADAS ✅ — `pc203/cams3.py` (demux por cadeia de `frame_num`)
 
 A câmera roda **um encoder H.264 por lente** e **intercala os quadros das lentes no mesmo
 socket**, sem campo de lente no header do protocolo (confirmado: `@28`=tipo I/P, `@32`=contador
@@ -73,7 +73,7 @@ cadeia limpa desde o 1º quadro. Colisão de `frame_num` fora disso é desempata
 
 ```bash
 PWSDK_LIB=<caminho>/libpwsdknative.so \
-  python3 pw_3cams.py --rtsp-base rtsp://127.0.0.1:8554/pc203
+  python3 run.py cams3 --rtsp-base rtsp://127.0.0.1:8554/pc203
 ```
 Publica feeds separados: `rtsp://.../pc203_1`, `.../pc203_2`, `.../pc203_3`.
 
@@ -86,12 +86,12 @@ Publica feeds separados: `rtsp://.../pc203_1`, `.../pc203_2`, `.../pc203_3`.
 
 ### Rodar no servidor do Frigate (Docker) ✅ — `docker/`
 
-Container leve (`mediamtx` + `pw_3cams` + ffmpeg estático; base `python:3.12-slim`, ~446 MB):
+Container leve (`mediamtx` + `run.py cams3` + ffmpeg estático; base `python:3.12-slim`, ~446 MB):
 
 ```bash
 docker compose up -d --build   # na raiz do projeto (docker-compose.yml fica na raiz)
 ```
-O **`credentials.json`** e os **tokens** (`emu_home/pw_templates/`) são **montados em runtime**, nunca embutidos na imagem.
+O **`credentials.json`** e os **tokens** (`pw_templates/`) são **montados em runtime**, nunca embutidos na imagem.
 `network_mode: host` deixa o container achar a câmera na LAN e publicar o RTSP na :8554 do host.
 Detalhes, config de exemplo do Frigate e troca de token: `docker/README.md`.
 
@@ -230,7 +230,7 @@ funções reais da biblioteca sobre os frames capturados no pcap.
 
 ### ✅ Como funciona o decode (receita vencedora)
 `PDS_DESECU` ctor → `ResetPswd(this, "<DECRYPT_KEY>", "default")` → por frame
-`DeSecurity(this, frameBuf, len, 1)`. Emulado em `emu_home/desec.py` (offsets da lib limpa:
+`DeSecurity(this, frameBuf, len, 1)`. Emulado em `tools/desec.py` (offsets da lib limpa:
 ctor `0x525464`, ResetPswd `0x5254fc`, DeSecurity `0x5255dc`).
 
 ### ⚠️ Detalhe menor (só no demo offline)
@@ -256,24 +256,32 @@ ctor `0x525464`, ResetPswd `0x5254fc`, DeSecurity `0x5255dc`).
 
 ```
 pc203-local/
-├── PROJETO_PC203.md        <- ESTE guia (leitura principal)
-├── HARDWARE_NOTES.md       <- notas técnicas detalhadas (em inglês)
-├── emu_home/               <- emulador offline da descriptografia
-│   ├── decrypt.py          <- descriptografa um pcap inteiro (caminho PassStreamSecurity)
-│   ├── desec.py            <- caminho alternativo (DeSecurity) — não se aplica a esta câmera
+├── run.py                  <- ponto de entrada: run.py cams3 | run.py standalone
+├── credentials.json        <- SUAS chaves/tokens (gitignored; copie de credentials.example.json)
+├── pw_templates/           <- tokens de login/mgr (gitignored)
+├── docker-compose.yml      <- sobe o container (na raiz)
+├── pc203/                  <- o pacote (código que roda)
+│   ├── config.py           <- lê credentials.json + resolve pw_templates/
+│   ├── decrypt.py          <- decryptor PDS_DESECU::DeSecurity (libpwsdknative.so no Unicorn)
+│   ├── standalone.py       <- acorda a câmera, decripta, publica 1 feed RTSP
+│   └── cams3.py            <- separa as 3 lentes (demux por frame_num) -> 3 feeds RTSP
+├── docker/                 <- Dockerfile, entrypoint, mediamtx.yml
+├── tools/                  <- scripts de RE/exploração (referência)
+│   ├── old_decrypt.py      <- descriptografa um pcap inteiro (caminho PassStreamSecurity)
+│   ├── desec.py            <- caminho alternativo (DeSecurity)
 │   ├── keysearch.py        <- testa vários candidatos de chave (rawcode)
-│   └── README.md
-├── pc203_receiver.py       <- receiver AO VIVO (esquema ANTIGO, precisa ser adaptado)
-├── pc203_keygen.py / pc203_decrypt.py  <- esquema antigo (não usado nesta câmera)
-└── PCAPdroid_*.pcap        <- suas capturas (NÃO commitar — tem tokens da sua conta)
+│   └── pc203_live.py       <- receiver ao vivo (versão anterior; usa o pacote pc203)
+├── original/               <- projeto original do AndreaITAL (outra câmera, PC203/PD203L-Y1)
+├── PROJETO_PC203.md        <- ESTE guia (leitura principal)
+└── HARDWARE_NOTES.md       <- notas técnicas detalhadas (em inglês)
 ```
 
-### Como rodar o emulador (quando tivermos a chave certa)
+### Como rodar o emulador offline (referência de RE)
 ```bash
 # deps: unicorn, pyelftools, capstone
 export PWSDK_LIB=/caminho/para/libpwsdknative.so
 export CAM_BIN=/caminho/para/cam2app.bin          # frames câmera->app extraídos do pcap
-KS='123456<DEVICE_ID>' CODE=default python emu_home/decrypt.py
+KS='123456<DEVICE_ID>' CODE=default python tools/old_decrypt.py
 # -> DECALL.h264  (depois: ffmpeg -f h264 -i DECALL.h264 saida.mp4)
 ```
 

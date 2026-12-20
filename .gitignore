@@ -11,7 +11,6 @@ ipc.ab
 
 # --- credenciais da SUA camera (chaves/tokens) ---
 credentials.json
-emu_home/credentials.json
 
 # --- binario proprietario do fornecedor + APK extraida/ferramentas ---
 lib_so/*.so
@@ -46,8 +45,7 @@ hwparam.json
 venv/
 __pycache__/
 *.pyc
-emu_home/__pycache__/
-emu_home/tmp_verify/
 
-# --- scratch / resultados locais ---
-#pc203_resultado/
+# --- scratch / resultados / amostras locais ---
+pc203_resultado/
+samples/
