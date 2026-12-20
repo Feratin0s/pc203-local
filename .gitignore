@@ -30,7 +30,6 @@ hwparam.json
 *.pcap
 *.h264
 *.mp4
-*.png
 *.jpg
 *.bin
 *.csv
