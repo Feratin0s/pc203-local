@@ -1,0 +1,22 @@
+# Config minima do mediamtx: so RTSP (TCP), sem HLS/RTMP/WebRTC/SRT/API.
+logLevel: info
+logDestinations: [stdout]
+
+rtsp: yes
+rtspAddress: :8554
+protocols: [tcp]
+
+rtmp: no
+hls: no
+webrtc: no
+srt: no
+api: no
+metrics: no
+pprof: no
+playback: no
+
+# aceita publish/read anonimo em qualquer caminho (pc203_1, pc203_2, pc203_3)
+pathDefaults:
+  source: publisher
+paths:
+  all_others:

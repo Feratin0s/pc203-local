@@ -1,0 +1,22 @@
+# PC203 — sobe o container das 3 lentes no servidor do Frigate.
+#   cd docker && docker compose up -d --build
+#
+# network_mode: host  -> o container alcanca a camera na LAN (192.168.1.240) e
+# publica o RTSP na porta 8554 do host. O Frigate (no mesmo host) le em 127.0.0.1:8554.
+services:
+  pc203:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: pc203-3cams:latest
+    container_name: pc203-3cams
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      # tokens de login/mgr (sensiveis) — montados, NUNCA dentro da imagem.
+      # recapture e atualize esta pasta quando expirarem (ver README).
+      - ../emu_home/pw_templates:/app/pw_templates:ro
+    environment:
+      - RTSP_BASE=rtsp://127.0.0.1:8554/pc203
+      - FPS=15
+      - PC203_CAM_IP=192.168.1.240   # ajuste se o IP local da camera mudar
