@@ -35,20 +35,20 @@ docker compose up -d --build
 Available feeds (on the Frigate host):
 
 ```
-rtsp://127.0.0.1:8554/pc203_1
-rtsp://127.0.0.1:8554/pc203_2
-rtsp://127.0.0.1:8554/pc203_3
+rtsp://127.0.0.1:8600/pc203_1
+rtsp://127.0.0.1:8600/pc203_2
+rtsp://127.0.0.1:8600/pc203_3
 ```
 
 Test:
 
 ```bash
-ffplay rtsp://127.0.0.1:8554/pc203_2
+ffplay rtsp://127.0.0.1:8600/pc203_2
 docker logs -f pc203-3cams
 ```
 
 > `network_mode: host` lets the container reach the camera on the LAN (192.168.1.240) and
-> publish RTSP on the host's port 8554. From another machine, use the host's IP instead of
+> publish RTSP on the host's port 8600. From another machine, use the host's IP instead of
 > `127.0.0.1`.
 
 ---
@@ -60,19 +60,19 @@ cameras:
   pc203_gate:
     ffmpeg:
       inputs:
-        - path: rtsp://127.0.0.1:8554/pc203_1
+        - path: rtsp://127.0.0.1:8600/pc203_1
           roles: [detect, record]
     detect: { width: 1920, height: 1080, fps: 5 }
   pc203_house:
     ffmpeg:
       inputs:
-        - path: rtsp://127.0.0.1:8554/pc203_2
+        - path: rtsp://127.0.0.1:8600/pc203_2
           roles: [detect, record]
     detect: { width: 1920, height: 1080, fps: 5 }
   pc203_street:
     ffmpeg:
       inputs:
-        - path: rtsp://127.0.0.1:8554/pc203_3
+        - path: rtsp://127.0.0.1:8600/pc203_3
           roles: [detect, record]
     detect: { width: 1920, height: 1080, fps: 5 }
 ```
@@ -103,7 +103,8 @@ docker compose restart
 
 | var            | default                               | what it is                      |
 |----------------|---------------------------------------|---------------------------------|
-| `RTSP_BASE`    | `rtsp://127.0.0.1:8554/pc203`         | prefix of the RTSP paths        |
+| `RTSP_BASE`    | `rtsp://127.0.0.1:8600/pc203`         | prefix of the RTSP paths        |
+| `MTX_RTSPADDRESS` | `:8600` | mediamtx listen port. Not 8554: Frigate's go2rtc already uses it. Keep it equal to the port in `RTSP_BASE` |
 | `FPS`          | `15`                                  | fps declared to ffmpeg          |
 | `PC203_CAM_IP` | `192.168.1.240`                       | camera's local IP (changes w/ DHCP) |
 

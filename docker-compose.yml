@@ -2,7 +2,8 @@
 #   docker compose up -d --build        (run from the project ROOT)
 #
 # network_mode: host  -> the container reaches the camera on the LAN (192.168.1.240) and
-# publishes RTSP on the host's port 8554. Frigate (on the same host) reads 127.0.0.1:8554.
+# publishes RTSP on the host's port 8600 (NOT 8554: Frigate's built-in go2rtc already uses 8554).
+# Frigate (on the same host) reads rtsp://127.0.0.1:8600/pc203_1 (_2, _3).
 services:
   pc203:
     build:
@@ -17,6 +18,7 @@ services:
       - ./credentials.json:/app/credentials.json:ro       # camera keys/tokens
       - ./pw_templates:/app/pw_templates:ro                # login/mgr tokens
     environment:
-      - RTSP_BASE=rtsp://127.0.0.1:8554/pc203
+      - MTX_RTSPADDRESS=:8600        # mediamtx port (env overrides docker/mediamtx.yml)
+      - RTSP_BASE=rtsp://127.0.0.1:8600/pc203   # keep the same port as above
       - FPS=15
       - PC203_CAM_IP=192.168.1.240   # adjust if the camera's local IP changes
