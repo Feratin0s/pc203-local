@@ -33,6 +33,7 @@ A single entry point at the root (`run.py`) and the code in the `pc203/` package
 | `pc203/standalone.py`  | wakes the camera via the cloud (login→mgr→16005), decrypts, publishes **1** RTSP feed |
 | `pc203/cams3.py`       | **splits the 3 lenses** → **3** RTSP feeds (`/pc203_1`, `_2`, `_3`) |
 | `pc203/config.py`      | reads `credentials.json` and resolves `pw_templates/` |
+| `pc203/mtxconf.py`     | writes the mediamtx config, adding the RTSP login from `credentials.json` |
 | `docker/`              | lightweight container (mediamtx + forwarder + ffmpeg) to run on the Frigate server |
 | `tools/`               | RE/exploration scripts (reference) |
 | `original/`            | AndreaITAL's original project (different camera, PC203/PD203L-Y1) |
@@ -66,7 +67,9 @@ cp credentials.example.json credentials.json   # at the root; then edit credenti
   "sess1": "00000000",
   "sess2": "00000000",
   "dtok": "00000000",
-  "cam_ip": "192.168.1.240"
+  "cam_ip": "192.168.1.240",
+  "rtsp_user": "admin",
+  "rtsp_password": "change-me"
 }
 ```
 
@@ -78,9 +81,11 @@ cp credentials.example.json credentials.json   # at the root; then edit credenti
 | `sess2`           | SESS2 = device's fixed token, 4 bytes (hex) |
 | `dtok`            | handshake devtok, 4 bytes (hex) |
 | `cam_ip`          | camera's local IP on your LAN |
+| `rtsp_user`       | login for the RTSP feeds (default `admin`) |
+| `rtsp_password`   | password for the RTSP feeds: `rtsp://admin:<password>@host:8600/pc203_1`. Empty or missing = no login (anonymous). Stick to letters and digits, or URL-encode it in the RTSP URL |
 
-You don't type these by hand: `tools/make_templates.py` fills them in from a capture (next
-section). The session tokens in `pw_templates/` (at the root) are also local and gitignored.
+You don't type the camera fields by hand: `tools/make_templates.py` fills them in from a
+capture (next section) and keeps `rtsp_user`/`rtsp_password` as they are. The session tokens in `pw_templates/` (at the root) are also local and gitignored.
 
 ## Getting your credentials (no root needed)
 
@@ -168,6 +173,26 @@ Or everything in a container (recommended, runs on the Frigate server):
 ```bash
 docker compose up -d --build          # from the project root; details in docker/README.md
 ```
+
+### Low-resolution substream (for Frigate `detect`)
+
+The camera has a **native 640x360 substream** per lens (the app's SD/HD switch), selected
+with `--quality` / `PC203_QUALITY`:
+
+| value | result |
+|---|---|
+| `main` (default) | every lens at 1920x1080 |
+| `sub` | every lens at 640x360 (decrypted exactly like main) |
+| `main,sub,main` | per lens, in `_1,_2,_3` order; lenses left out stay `main` |
+
+**Limit:** the camera serves **one** quality per lens at a time. It accepts a single
+16005 connection, and a second one is refused, so it **can't** send main and sub of the same
+lens together. Pick `sub` for lenses you only want detection on, or for everything when
+saving CPU matters more than 1080p recordings. Details are in the protocol notes
+(`0x4f5d` = stream select, value `lens*10 + q`).
+
+With a local mediamtx and a password, generate its config first:
+`python3 -m pc203.mtxconf mediamtx.yml /tmp/mediamtx.yml && mediamtx /tmp/mediamtx.yml`.
 
 ---
 

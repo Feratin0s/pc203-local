@@ -10,6 +10,8 @@ Holds NO secrets: it only reads files. Paths searched (in this order):
 /app in the container). To run, copy the template in the project ROOT and fill it in:
 
     cp credentials.example.json credentials.json   # then edit it
+
+Optional fields: rtsp_user / rtsp_password (password-protect the RTSP feeds).
 """
 import json, os, sys
 
@@ -40,6 +42,11 @@ SESS1           = _req('sess1')
 SESS2           = _req('sess2')
 DTOK            = _req('dtok')
 CAM_IP          = _c.get('cam_ip') or os.environ.get('PC203_CAM_IP', '192.168.1.240')
+
+# RTSP login for the mediamtx feeds (rtsp://user:password@host:8600/pc203_1). Empty password =
+# anonymous access (the old behaviour). Used by pc203/mtxconf.py to write the mediamtx config.
+RTSP_USER       = _c.get('rtsp_user') or 'admin'
+RTSP_PASSWORD   = _c.get('rtsp_password', '')
 
 TEMPLATES_DIR = (os.environ.get('PC203_TEMPLATES')
                  or os.path.join(ROOT, 'pw_templates'))

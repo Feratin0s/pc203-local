@@ -5,6 +5,11 @@ logDestinations: [stdout]
 rtsp: yes
 rtspAddress: :8554
 protocols: [tcp]
+# The camera pauses the stream for ~10-17 s now and then; with the 10 s default the
+# publishers timed out and were dropped every ~40 s. 30 s rides through the pauses.
+readTimeout: 30s
+writeTimeout: 30s
+writeQueueSize: 2048
 
 rtmp: no
 hls: no

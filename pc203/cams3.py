@@ -20,7 +20,8 @@ Reuses the wake/stream of pc203/standalone.py.
 import os, sys, time, struct, subprocess, argparse, threading
 from .standalone import (login, mgr_wake, wait_cam, stream_frames,
                          KEY_DEFAULT, KEY_DEFAULT_OLD, log,
-                         LoginExpired, retry_wait)
+                         LoginExpired, retry_wait, parse_quality,
+                         publish_url)
 from .decrypt import PwDecryptor
 
 # ---------------- minimal H.264 parser (start codes + Exp-Golomb) ----------------
@@ -123,7 +124,7 @@ class Router:
             path = f"{self.base}_{s['idx'] + 1}"
             ff = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-fflags', '+genpts',
                   '-r', str(self.fps), '-f', 'h264', '-i', 'pipe:0', '-c:v', 'copy',
-                  '-f', 'rtsp', '-rtsp_transport', 'tcp', path]
+                  '-f', 'rtsp', '-rtsp_transport', 'tcp', publish_url(path)]
             s['proc'] = subprocess.Popen(ff, stdin=subprocess.PIPE)
             log(f"[+] lens {s['idx'] + 1} -> {path}")
         return s['proc']
@@ -163,8 +164,13 @@ def main(argv=None):
     ap.add_argument('--rtsp-base', default='rtsp://127.0.0.1:8554/pc203')
     ap.add_argument('--fps', type=float, default=15.0)
     ap.add_argument('--lib', default=os.environ.get('PWSDK_LIB'))
+    ap.add_argument('--quality', default=os.environ.get('PC203_QUALITY', 'main'),
+                    help="main (1080p) | sub (640x360) | per lens, e.g. main,sub,main")
     args = ap.parse_args(argv)
     assert args.lib, 'set PWSDK_LIB or --lib'
+    quality = parse_quality(args.quality)
+    log('[*] quality per lens: ' + ', '.join(
+        f"{i + 1}={'sub' if q else 'main'}" for i, q in enumerate(quality)))
 
     log('[*] loading libpwsdknative + keys...')
     dec = PwDecryptor(args.lib); dec.setup(*KEY_DEFAULT_OLD); dec.setup(*KEY_DEFAULT)
@@ -173,7 +179,7 @@ def main(argv=None):
     while True:
         stop = threading.Event(); mg = None; cam = None; router = None; expired = False; n = 0
         try:
-            token = login(); mg = mgr_wake(token, stop)
+            token = login(); mg = mgr_wake(token, stop, quality)
             cam = wait_cam(20)
             if not cam:
                 log('[!] 16005 did not open'); raise RuntimeError('no cam')

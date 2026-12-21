@@ -38,6 +38,7 @@ RUN chmod +x /app/entrypoint.sh
 ENV PWSDK_LIB=/app/lib/libpwsdknative.so \
     RTSP_BASE=rtsp://127.0.0.1:8554/pc203 \
     FPS=15 \
-    PC203_CAM_IP=192.168.1.240
+    PC203_CAM_IP=192.168.1.240 \
+    PC203_QUALITY=main
 EXPOSE 8554
 ENTRYPOINT ["/app/entrypoint.sh"]

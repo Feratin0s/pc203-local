@@ -34,6 +34,16 @@ FLAG = bytes.fromhex('29000000')
 KEY_DEFAULT     = (CFG.DECRYPT_KEY,     'default')
 KEY_DEFAULT_OLD = (CFG.DECRYPT_KEY_OLD, 'default_old')
 
+def publish_url(url):
+    """URL ffmpeg publishes to. mediamtx lets loopback publish without a password (see
+    pc203/mtxconf.py); for any other host, add the RTSP login from credentials.json."""
+    from urllib.parse import urlsplit, urlunsplit, quote
+    u = urlsplit(url)
+    if not CFG.RTSP_PASSWORD or u.username or u.hostname in ('127.0.0.1', '::1', 'localhost'):
+        return url
+    auth = f"{quote(CFG.RTSP_USER, safe='')}:{quote(CFG.RTSP_PASSWORD, safe='')}@"
+    return urlunsplit(u._replace(netloc=auth + u.netloc))
+
 def log(m): print(f'{time.strftime("%H:%M:%S")} {m}', file=sys.stderr, flush=True)
 
 class LoginExpired(RuntimeError):
@@ -82,10 +92,43 @@ def login():
     log(f'[LOGIN] ok; fresh mgr-token ({token[:16].decode("latin1")}...)')
     return token
 
-def mgr_wake(token, stop):
-    """Connect to the mgr, replay the trigger and keep the connection alive. Return the socket."""
+# ---------------- stream quality (main 1080p / sub 640x360) ----------------
+# The camera has a native low-res substream per lens. The app picks it on the mgr channel with
+# cmd 0x4f5d, body = SESS1 + SESS2 + u32 2 + u32 (lens*10 + q), q: 0 = main (1920x1080),
+# 1 = sub (640x360). Verified live: the choice is PER LENS, applies to the (single) 16005
+# connection, and the camera accepts only ONE 16005 client at a time, so it cannot send main
+# and sub of the same lens at once.
+QUALITIES = {'main': 0, 'sub': 1}
+SEL_CMD = 0x4f5d
+
+def parse_quality(spec, nlens=3):
+    """'main' | 'sub' (all lenses) | 'main,sub,main' (per lens, lens 1 first; lenses left
+    out stay main) -> [q0, q1, q2]."""
+    parts = [p.strip().lower() for p in (spec or 'main').split(',') if p.strip()] or ['main']
+    if len(parts) == 1: parts *= nlens
+    parts += ['main'] * (nlens - len(parts))
+    if len(parts) != nlens or any(p not in QUALITIES for p in parts):
+        raise ValueError(f'quality must be main|sub, one per lens (up to {nlens}), got {spec!r}')
+    return [QUALITIES[p] for p in parts]
+
+def _set_quality(pkt, quality):
+    """Rewrite every 0x4f5d (stream select) message inside one captured mgr packet."""
+    b = bytearray(pkt); j = 0
+    while (j := b.find(MAGIC, j)) >= 0:
+        if struct.unpack_from('<I', b, j + 4)[0] == SEL_CMD and len(b) >= j + 36:
+            lens = b[j + 32] // 10
+            if lens < len(quality):
+                b[j + 32] = lens * 10 + quality[lens]
+        j += 4
+    return bytes(b)
+
+def mgr_wake(token, stop, quality=None):
+    """Connect to the mgr, replay the trigger and keep the connection alive. Return the socket.
+    quality: list from parse_quality() (None = whatever the capture asked for, i.e. main)."""
     pkts = load_mgr_pkts()
     p0 = bytearray(pkts[0][1]); p0[40:40+72] = token.ljust(72, b'\x00'); pkts[0] = (pkts[0][0], bytes(p0))
+    if quality:
+        pkts = [(t, _set_quality(p, quality)) for t, p in pkts]
     ka = next((p for _, p in pkts if p[4:8] == b'\x01\x00\x00\x00'), None)
     mg = socket.create_connection(MGR, timeout=8)
 
@@ -167,8 +210,11 @@ def main(argv=None):
     ap.add_argument('--rtsp', default='rtsp://127.0.0.1:8554/pc203')
     ap.add_argument('--fps',  type=float, default=15.0)
     ap.add_argument('--lib',  default=os.environ.get('PWSDK_LIB'))
+    ap.add_argument('--quality', default=os.environ.get('PC203_QUALITY', 'main'),
+                    help="main (1080p) | sub (640x360) | per lens, e.g. main,sub,main")
     ap.add_argument('--once', action='store_true', help='do not reconnect (testing)')
     args = ap.parse_args(argv)
+    quality = parse_quality(args.quality)
     assert args.lib, 'set PWSDK_LIB or --lib'
 
     log('[*] loading libpwsdknative + keys...')
@@ -179,7 +225,7 @@ def main(argv=None):
         stop = threading.Event(); mg = None; cam = None; proc = None; expired = False; n = 0
         try:
             token = login()
-            mg = mgr_wake(token, stop)
+            mg = mgr_wake(token, stop, quality)
             cam = wait_cam(20)
             if not cam:
                 log('[!] 16005 did not open'); raise RuntimeError('no cam')
@@ -187,7 +233,7 @@ def main(argv=None):
             def start_ff():
                 ff = ['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-fflags', '+genpts',
                       '-r', str(args.fps), '-f', 'h264', '-i', 'pipe:0', '-c:v', 'copy',
-                      '-f', 'rtsp', '-rtsp_transport', 'tcp', args.rtsp]
+                      '-f', 'rtsp', '-rtsp_transport', 'tcp', publish_url(args.rtsp)]
                 return subprocess.Popen(ff, stdin=subprocess.PIPE)
             proc = start_ff()
             log(f'[*] publishing to {args.rtsp}')

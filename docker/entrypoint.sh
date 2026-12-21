@@ -14,11 +14,14 @@ if [ ! -f /app/pw_templates/login_2789.bin ]; then
   exit 1
 fi
 
-mediamtx /app/mediamtx.yml &
+# mediamtx config: adds the RTSP login if credentials.json has "rtsp_password"
+python3 -m pc203.mtxconf /app/mediamtx.yml /tmp/mediamtx.yml || exit 1
+
+mediamtx /tmp/mediamtx.yml &
 MTX=$!
 sleep 1
 
-python3 /app/run.py cams3 --rtsp-base "${RTSP_BASE}" --fps "${FPS}" &
+python3 /app/run.py cams3 --rtsp-base "${RTSP_BASE}" --fps "${FPS}" --quality "${PC203_QUALITY:-main}" &
 APP=$!
 
 # clean shutdown on stop

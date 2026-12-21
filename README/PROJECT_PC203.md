@@ -258,6 +258,28 @@ ctor `0x525464`, ResetPswd `0x5254fc`, DeSecurity `0x5255dc`).
 
 ---
 
+## 6b. Main / sub stream select (cmd `0x4f5d`) — 2026-12-21
+
+The camera has a native substream. In the 19-Dec capture the app's SD/HD switch shows up on
+the **mgr channel** (`:19001`) as cmd `0x4f5d`, one message per lens:
+
+```
+body = SESS1(4) + SESS2(4) + u32 2 + u32 value      value = lens*10 + q
+q = 0 -> main 1920x1080 (SPS 67640028)    q = 1 -> sub 640x360 (SPS 67640016)
+HD:  0, 10, 20        SD:  1, 11, 21
+```
+
+Verified live from this machine (decrypted, `ffmpeg -v info` = 0 concealed MBs):
+- `sub` on every lens -> 640x360 on every lens, stable over 40 s;
+- mixed (`0, 11, 20`) -> lens 1 at 1080p and lens 2 at 360p **on the same connection**, so
+  the choice is per lens;
+- sending `0x4f5d` mid-stream switches the running 16005 stream (no reconnect);
+- a **second** 16005 connection is refused (`ECONNREFUSED`) while one is open, so main
+  and sub of the same lens can't be pulled at the same time.
+
+Implemented as `--quality` / `PC203_QUALITY` (`pc203/standalone.py: parse_quality,
+_set_quality`), which rewrites the `0x4f5d` values in the replayed mgr trigger.
+
 ## 7. Dead ends (don't repeat)
 - **Rooting the Xiaomi 11T (agate):** blocked by a "wall" of a signed unlock token (RSA) in the
   bootloader. No practical root.

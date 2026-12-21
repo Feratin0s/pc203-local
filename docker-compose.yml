@@ -22,3 +22,7 @@ services:
       - RTSP_BASE=rtsp://127.0.0.1:8600/pc203   # keep the same port as above
       - FPS=15
       - PC203_CAM_IP=192.168.1.240   # adjust if the camera's local IP changes
+      # Camera stream per lens: main = 1920x1080, sub = 640x360 (native camera substream).
+      # One value for all lenses or one per lens (_1,_2,_3), e.g. main,sub,main.
+      # The camera sends ONE quality per lens at a time (it can't do main+sub together).
+      - PC203_QUALITY=main

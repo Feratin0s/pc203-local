@@ -32,18 +32,22 @@ the tokens, both at the root):
 docker compose up -d --build
 ```
 
-Available feeds (on the Frigate host):
+Available feeds (on the Frigate host). With `rtsp_password` set in `credentials.json` they
+need the login; without it they are open (anonymous):
 
 ```
-rtsp://127.0.0.1:8600/pc203_1
-rtsp://127.0.0.1:8600/pc203_2
-rtsp://127.0.0.1:8600/pc203_3
+rtsp://admin:<password>@127.0.0.1:8600/pc203_1
+rtsp://admin:<password>@127.0.0.1:8600/pc203_2
+rtsp://admin:<password>@127.0.0.1:8600/pc203_3
 ```
+
+The ffmpeg inside the container publishes over loopback without a password, so the password
+never shows up in a command line. Readers without it get `401 Unauthorized`.
 
 Test:
 
 ```bash
-ffplay rtsp://127.0.0.1:8600/pc203_2
+ffplay -rtsp_transport tcp rtsp://admin:<password>@127.0.0.1:8600/pc203_2
 docker logs -f pc203-3cams
 ```
 
@@ -55,32 +59,42 @@ docker logs -f pc203-3cams
 
 ## Frigate (example `config.yml`)
 
+The password goes in Frigate's `.env`/environment as `FRIGATE_RTSP_PASSWORD`, so it stays out
+of `config.yml`.
+
 ```yaml
 cameras:
-  pc203_gate:
+  pc203_ptz:                     # lens 1, main (1080p): detect + record
     ffmpeg:
       inputs:
-        - path: rtsp://127.0.0.1:8600/pc203_1
+        - path: rtsp://admin:{FRIGATE_RTSP_PASSWORD}@127.0.0.1:8600/pc203_1
           roles: [detect, record]
     detect: { width: 1920, height: 1080, fps: 5 }
-  pc203_house:
+  pc203_gate:                    # lens 2 with PC203_QUALITY=main,sub: native 640x360
     ffmpeg:
       inputs:
-        - path: rtsp://127.0.0.1:8600/pc203_2
+        - path: rtsp://admin:{FRIGATE_RTSP_PASSWORD}@127.0.0.1:8600/pc203_2
           roles: [detect, record]
-    detect: { width: 1920, height: 1080, fps: 5 }
+    detect: { width: 640, height: 360, fps: 5 }
   pc203_street:
     ffmpeg:
       inputs:
-        - path: rtsp://127.0.0.1:8600/pc203_3
+        - path: rtsp://admin:{FRIGATE_RTSP_PASSWORD}@127.0.0.1:8600/pc203_3
           roles: [detect, record]
     detect: { width: 1920, height: 1080, fps: 5 }
 ```
 
-Which number is which lens depends on the **discovery order** in the session (the 1st lens
-that appears = `_1`). The two main lenses (gate and house) stay continuous; the 3rd (street)
-is **intermittent** — the camera only streams it on motion, so `_3` may come and go. Check
-the snapshots to see which is which and adjust the names in Frigate.
+Lens N always lands on `pc203_<N+1>` (routed by the SEI lens id). Lens 1 is the PTZ. The
+3rd lens is **intermittent**: the camera only streams it on motion, so `_3` may come and go.
+
+### Substream: `PC203_QUALITY`
+
+`main` = 1920x1080, `sub` = the camera's native 640x360 substream. Give one value for all
+lenses or one per lens (`main,sub,main`). A `sub` lens is **cheap to decode**, so Frigate's
+`detect` uses far less CPU. The catch: the camera sends only **one** quality per lens (it
+accepts a single 16005 connection), so a `sub` lens is also recorded at 640x360. There is no
+main+sub pair of the same lens like a regular IP camera has. Set `detect` width/height to
+match each feed.
 
 ---
 
@@ -107,6 +121,7 @@ docker compose restart
 | `MTX_RTSPADDRESS` | `:8600` | mediamtx listen port. Not 8554: Frigate's go2rtc already uses it. Keep it equal to the port in `RTSP_BASE` |
 | `FPS`          | `15`                                  | fps declared to ffmpeg          |
 | `PC203_CAM_IP` | `192.168.1.240`                       | camera's local IP (changes w/ DHCP) |
+| `PC203_QUALITY` | `main`                               | `main` (1080p) / `sub` (640x360), one value or per lens: `main,sub,main` |
 
 ---
 
