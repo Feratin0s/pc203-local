@@ -79,9 +79,81 @@ cp credentials.example.json credentials.json   # at the root; then edit credenti
 | `dtok`            | handshake devtok, 4 bytes (hex) |
 | `cam_ip`          | camera's local IP on your LAN |
 
-These values come from capturing the app's traffic with **PCAPdroid** (step by step in
-`README/PROJECT_PC203.md`). The session tokens in `pw_templates/` (at the root) are also local and
-gitignored. You provide the `lib_so/libpwsdknative.so` extracted from **your** own app.
+You don't type these by hand: `tools/make_templates.py` fills them in from a capture (next
+section). The session tokens in `pw_templates/` (at the root) are also local and gitignored.
+
+## Getting your credentials (no root needed)
+
+You need three things, all from **your own** phone and account: the vendor library, a packet
+capture of the app, and the files generated from that capture. No root, no Frida. The
+`hook_*.js` files in this repo belong to the original project and are **not** needed here.
+
+### 1. The vendor library (`lib_so/libpwsdknative.so`)
+
+With USB debugging on and the IPC360 Home app installed:
+
+```bash
+adb shell pm path com.ipc360home            # lists base.apk + split_config.*.apk
+adb pull <path of split_config.arm64_v8a.apk> .
+unzip -o split_config.arm64_v8a.apk 'lib/arm64-v8a/libpwsdknative.so' -d apk_x
+cp apk_x/lib/arm64-v8a/libpwsdknative.so lib_so/
+```
+
+Use the library exactly as it ships in the app (not a patched or Frida-injected copy).
+
+### 2. Capture the app with PCAPdroid
+
+1. Install **PCAPdroid** (Play Store or F-Droid). In its settings, set *Target apps* to
+   **IPC360 Home**. TLS decryption is **not** needed, because the camera protocol is plain TCP.
+2. **Force-stop** IPC360 Home (Android settings → Apps → Force stop). That way the app has to log in again
+   while you capture. Without this step the login frame doesn't show up.
+3. Start the capture in PCAPdroid, open IPC360 Home, and open the camera's **live view**. Leave it
+   on for ~20 s **after the video appears**.
+4. Stop the capture, export it as a **PCAP file**, and copy it to this machine.
+
+The phone and the camera have to be on the **same Wi-Fi** as the machine that will run this,
+because the app must connect to the camera locally (port 16005).
+
+### 3. Generate `pw_templates/` + `credentials.json`
+
+```bash
+python3 tools/make_templates.py PCAPdroid_xxx.pcap
+```
+
+It prints what it found (login/mgr servers, camera IP, deviceId, owner account) and writes
+`pw_templates/login_2789.bin`, `pw_templates/mgr_tx.txt` and `credentials.json` at the root.
+If it complains about a missing piece, the capture is incomplete: redo step 2 and keep the
+live view open longer. Give the camera a **fixed IP** in your router (DHCP reservation), since
+`cam_ip` is saved in `credentials.json`.
+
+> ⚠️ The `.pcap` and the generated files hold **your account's tokens and your e-mail**. Don't share
+> them and don't commit them (they're already in `.gitignore`).
+
+## Do the tokens expire? What renews on its own?
+
+| piece | renewed automatically? |
+|---|---|
+| mgr session token | **yes**: a fresh one comes back on every login, and every reconnect logs in again |
+| `sess2` / `sess1` / `dtok` (16005 handshake) | not needed: they are fixed per device |
+| decryption keys (`decrypt_key*`) | not needed: they're derived from account + device and don't change |
+| the 2 stored tokens inside `pw_templates/login_2789.bin` | **no**: they are a copy of what your app had at capture time |
+
+So the program reconnects and logs in again on its own (camera drop, Wi-Fi drop, cloud
+restart). The only thing that can go stale is the stored login. How long it lasts is
+**unknown**. The current templates were captured on 2026-12-19 and still worked on 2026-12-21,
+even after the app had been opened again on the phone. It most likely breaks if you **log out
+of the app, change the password, or remove/re-add the camera**.
+
+When it breaks, the log says so:
+
+```
+[!] LOGIN REJECTED: the stored tokens in pw_templates/ are probably expired. ...
+```
+
+Retries back off (5 s → 10 s → … → every 5 min), so the vendor cloud isn't hammered. To fix
+it, redo steps 2 and 3 above. **No restart is needed**: `pw_templates/` is re-read on every
+login attempt, including inside Docker, where it's mounted live. Restart the container only if
+`credentials.json` changed (`docker compose restart`).
 
 ## Run
 

@@ -19,5 +19,6 @@ selectively-encrypted H.264 locally. See ../README/HARDWARE_NOTES.md for the ful
 - `old_decrypt.py`   — full decode of the merged I+P stream, writes DECALL.h264
 - `desec.py`         — drives the library's own PDS_DESECU::DeSecurity end-to-end
 - `keysearch.py`     — brute candidate rawcodes with a pixel-variance success metric
+- `make_templates.py` — **setup tool**: PCAPdroid .pcap → `pw_templates/` + `credentials.json` (see main README)
 - `extract_cam2app.py` — pull the camera→phone 0x9c45 payloads out of a pcap
 - `pc203_live.py`    — earlier live receiver (superseded by `pc203/standalone.py` + `cams3.py`)

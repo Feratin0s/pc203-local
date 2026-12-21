@@ -41,9 +41,13 @@ PWSDK_LIB=<path>/libpwsdknative.so \
 
 ### Limitations / maintenance
 
-- **Login tokens can expire.** If login fails ("token did not arrive"), reopen the official app
-  with **PCAPdroid** capturing, and regenerate `pw_templates/` from the new pcap
-  (the `0x2789` frames from `:19000` and the TX packets from `:19001`). SESS2 stays fixed.
+- **Login tokens can expire.** If login fails ("LOGIN REJECTED" in the log), force-stop the
+  official app, reopen it with **PCAPdroid** capturing, and run
+  `python3 tools/make_templates.py <capture>.pcap` (extracts the `0x2789` frame from `:19000`,
+  the TX packets from `:19001`, the 16005 handshake and the keys). SESS2 stays fixed.
+  `pw_templates/` is re-read on every login, so a running container picks it up without a restart.
+- The owner-account/uuid record that the keys derive from is a `0x2741` message on `:19000`.
+  deviceId sits in it as a binary u32 LE, followed by `<name>@<account>` and the device password.
 - Needs the **mediamtx running** and the **clean libpwsdknative.so** (from the APK split, 48,662,568 bytes).
 - The templates in `pw_templates/` contain **your account's tokens** → they're in `.gitignore`, don't commit them.
 - `h264 ... MB` errors in the ffmpeg log when connecting come from joining mid-GOP; they go away at the keyframe,

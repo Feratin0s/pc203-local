@@ -19,7 +19,8 @@ Reuses the wake/stream of pc203/standalone.py.
 """
 import os, sys, time, struct, subprocess, argparse, threading
 from .standalone import (login, mgr_wake, wait_cam, stream_frames,
-                         KEY_DEFAULT, KEY_DEFAULT_OLD, log)
+                         KEY_DEFAULT, KEY_DEFAULT_OLD, log,
+                         LoginExpired, retry_wait)
 from .decrypt import PwDecryptor
 
 # ---------------- minimal H.264 parser (start codes + Exp-Golomb) ----------------
@@ -168,13 +169,14 @@ def main(argv=None):
     log('[*] loading libpwsdknative + keys...')
     dec = PwDecryptor(args.lib); dec.setup(*KEY_DEFAULT_OLD); dec.setup(*KEY_DEFAULT)
 
+    fails = 0
     while True:
-        stop = threading.Event(); mg = None; cam = None; router = None
+        stop = threading.Event(); mg = None; cam = None; router = None; expired = False; n = 0
         try:
             token = login(); mg = mgr_wake(token, stop)
             cam = wait_cam(20)
             if not cam:
-                log('[!] 16005 did not open; retry in 5s'); raise RuntimeError('no cam')
+                log('[!] 16005 did not open'); raise RuntimeError('no cam')
             log('[+] 16005 connected; demuxing by SEI lens id...')
             router = Router(args.rtsp_base, args.fps)
             n = 0
@@ -187,6 +189,8 @@ def main(argv=None):
                     log(f'[*] {n} frames | lenses[{lenses}] | untagged={router.untagged}')
         except KeyboardInterrupt:
             log('[*] shutting down'); stop.set(); break
+        except LoginExpired as e:
+            log(f'[!] {e}'); expired = True
         except Exception as e:
             log(f'[!] {e}')
         finally:
@@ -195,7 +199,8 @@ def main(argv=None):
             for c in (cam, mg):
                 try: c and c.close()
                 except Exception: pass
-        log('[*] reconnecting in 5s...'); time.sleep(5)
+        fails = 0 if n > 0 else fails + 1
+        retry_wait(fails, expired)
 
 if __name__ == '__main__':
     main()

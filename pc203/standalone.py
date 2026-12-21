@@ -36,6 +36,19 @@ KEY_DEFAULT_OLD = (CFG.DECRYPT_KEY_OLD, 'default_old')
 
 def log(m): print(f'{time.strftime("%H:%M:%S")} {m}', file=sys.stderr, flush=True)
 
+class LoginExpired(RuntimeError):
+    pass
+
+def retry_wait(fails, login_expired):
+    """Back off between reconnects: 5 s, 10 s, 20 s ... capped at 5 min. When the stored
+    login tokens look expired, say so loudly (the fix is a new capture, not a retry)."""
+    if login_expired:
+        log('[!] LOGIN REJECTED: the stored tokens in pw_templates/ are probably expired. '
+            'Recapture with PCAPdroid and run tools/make_templates.py (see README). '
+            'Retrying anyway in case it was a cloud hiccup.')
+    d = min(300, 5 * 2 ** max(0, fails - 1))
+    log(f'[*] reconnecting in {d}s...'); time.sleep(d)
+
 def recvf(s, secs, stop=None):
     s.settimeout(secs); b = b''; t0 = time.time()
     while time.time() - t0 < secs:
@@ -63,7 +76,7 @@ def login():
     s.sendall(tx); r = recvf(s, 8, 304); s.close()
     k = r.find(b'ZAAwA')
     if k < 0:
-        raise RuntimeError('login failed: token did not arrive (stored tokens expired?)')
+        raise LoginExpired('login failed: token did not arrive (stored tokens expired?)')
     token = r[k:k+72]
     sess2 = r[4:8] if r[:4] != MAGIC else r[r.find(MAGIC)+20:r.find(MAGIC)+24]
     log(f'[LOGIN] ok; fresh mgr-token ({token[:16].decode("latin1")}...)')
@@ -161,14 +174,15 @@ def main(argv=None):
     log('[*] loading libpwsdknative + keys...')
     dec = PwDecryptor(args.lib); dec.setup(*KEY_DEFAULT_OLD); dec.setup(*KEY_DEFAULT)
 
+    fails = 0
     while True:
-        stop = threading.Event(); mg = None; cam = None; proc = None
+        stop = threading.Event(); mg = None; cam = None; proc = None; expired = False; n = 0
         try:
             token = login()
             mg = mgr_wake(token, stop)
             cam = wait_cam(20)
             if not cam:
-                log('[!] 16005 did not open; retrying in 5s'); raise RuntimeError('no cam')
+                log('[!] 16005 did not open'); raise RuntimeError('no cam')
             log('[+] 16005 connected')
             def start_ff():
                 ff = ['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-fflags', '+genpts',
@@ -197,6 +211,8 @@ def main(argv=None):
             log(f'[*] stream ended ({n} frames)')
         except KeyboardInterrupt:
             log('[*] shutting down'); stop.set(); break
+        except LoginExpired as e:
+            log(f'[!] {e}'); expired = True
         except Exception as e:
             log(f'[!] {e}')
         finally:
@@ -209,7 +225,8 @@ def main(argv=None):
                 except Exception: pass
                 proc.wait()
         if args.once: break
-        log('[*] reconnecting in 5s...'); time.sleep(5)
+        fails = 0 if n > 0 else fails + 1
+        retry_wait(fails, expired)
 
 if __name__ == '__main__':
     main()
