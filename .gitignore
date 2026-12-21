@@ -33,6 +33,7 @@ hwparam.json
 *.jpg
 *.bin
 *.csv
+
 # exception: product (hardware) photo used in the README (not footage)
 !README/photos/cam-example.png
 

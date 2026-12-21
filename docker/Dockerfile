@@ -1,5 +1,5 @@
 # PC203 — lightweight container that wakes the IPC360 camera, decrypts the stream,
-# splits the lenses by frame_num chain and publishes 3 RTSP feeds for Frigate.
+# splits the lenses by SEI lens id and publishes 3 RTSP feeds for Frigate.
 #
 # Build (from the project ROOT):
 #   docker build -f docker/Dockerfile -t pc203-3cams .

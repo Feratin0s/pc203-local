@@ -14,20 +14,12 @@ All in one process: `mediamtx` (RTSP server) + `run.py cams3` (Python forwarder)
 ## How the lenses are separated (technical summary)
 
 The camera runs **one H.264 encoder per lens** and interleaves the lenses' frames in the
-same stream, **with no lens field in the protocol header**. But each lens has its own
-`frame_num` chain (an H.264 slice-header field): the IDR resets `frame_num` and each
-P-frame adds +1. So:
+same stream. The protocol header has no lens field, but the vendor SEI does
+(`sei[16]>>6` on IDRs, `sei[6]&7` on P-frames), so each lens is routed straight to
+`pc203_<N+1>`, the same on every restart.
 
-- **P-frame** with `frame_num F` → goes to the lens whose chain is at `last_fn == F-1`
-  (deterministic routing by continuity — this is what **kills the green screen**, which was
-  caused by P-frames of one lens landing in another's decoder).
-- **IDR** (`frame_num 0`) → opens/restarts **one** lens's chain. To know which, I decode a
-  24×24 thumbnail of the IDR (it decodes on its own) and classify it by content. That way
-  **each physical lens always stays on the same feed**.
-
-The only ambiguity is the startup "lockstep" (the lenses start at the same `frame_num`);
-that's why each feed only starts emitting from its lens's **2nd IDR**, giving Frigate a
-clean chain from the 1st frame.
+The green screen came from **P-frames never being decrypted**: the library only decrypts
+IDRs. `pc203/decrypt.py` now decrypts P-frames as well (see README/PROJECT_PC203.md).
 
 ---
 

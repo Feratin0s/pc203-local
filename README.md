@@ -39,11 +39,16 @@ A single entry point at the root (`run.py`) and the code in the `pc203/` package
 | `README/PROJECT_PC203.md`  | full RE writeup: protocol, crypto, wake, demux |
 | `README/HARDWARE_NOTES.md` | hardware/protocol notes |
 
-**Why the "green screen" happened and how it was fixed:** the 3 lenses arrive multiplexed on a
-single socket, **with no lens field in the protocol**. Each lens is an H.264 encoder with its own
-`frame_num` chain (IDR resets it, each P adds +1). The demux routes each **P-frame** to the lens
-with `last_fn == frame_num-1` (continuity → kills the green) and classifies each **IDR** by content
-(24×24 RGB thumbnail) to pin each lens to the same feed every time.
+**Why the "green screen" happened and how it was fixed** (two causes):
+1. **P-frames were never decrypted.** The camera encrypts the slice of *every* frame, but the
+   library's `PDS_DESECU::DeSecurity` only acts on IDRs (long SEI + NAL 5). P-frames passed
+   through still encrypted, so each one decoded only its first rows and the decoder filled
+   the rest with green. Fix (`pc203/decrypt.py`): graft each P slice, retyped as NAL 5, onto
+   the last IDR's SEI/SPS/PPS header, decrypt it, then restore the original NAL header.
+2. **Lens routing.** The 3 lenses share one socket with no lens field in the protocol
+   header, but the vendor SEI carries one: `sei[16]>>6` on IDRs, `sei[6]&7` on P-frames.
+   `pc203/cams3.py` routes by it, so lens N always lands on `pc203_<N+1>`. The old content
+   classifier fell apart whenever the PTZ lens moved.
 
 ## Setup — `credentials.json`
 

@@ -49,27 +49,39 @@ PWSDK_LIB=<path>/libpwsdknative.so \
 - `h264 ... MB` errors in the ffmpeg log when connecting come from joining mid-GOP; they go away at the keyframe,
   and Frigate handles that fine.
 
-### 3 LENSES SEPARATED ✅ — `pc203/cams3.py` (demux by `frame_num` chain)
+### 3 LENSES SEPARATED ✅ — `pc203/cams3.py` (demux by SEI lens id)
 
 The camera runs **one H.264 encoder per lens** and **interleaves the lenses' frames on the same
-socket**, with no lens field in the protocol header (confirmed: `@28`=I/P type, `@32`=global
-frame counter, `@36`=global fragment counter — none identify the lens). This caused the
-"green screen bug": a P-frame of one lens was decoded on top of another lens's references.
+socket**, with no lens field in the protocol header (`@28`=I/P type, `@32`=global frame
+counter, `@36`=global fragment counter — none identify the lens).
 
-**The solution** uses two signals from H.264 itself:
+**The lens id is in the vendor SEI** (NAL 6, payload starts with `0xf0`):
 
-1. **P-frame → by `frame_num` continuity.** Each lens has its own `frame_num` chain
-   (slice header; IDR resets it, each P adds +1, modulo 256 — `log2_max_frame_num=8`). A P with
-   `frame_num F` goes to the lens whose chain is at `last_fn == F-1`. Deterministic routing
-   → **kills the green**.
-2. **IDR → by content.** The IDR decodes on its own; I decode a 24×24 RGB thumbnail and
-   classify it by scene (threshold ~3000; in diagnostics, **intra**-lens distance ≤1688 vs
-   **inter**-lens ≥5150 → easy to separate). That way **each physical lens always stays on the same feed**.
+| frame | SEI form | lens id |
+|---|---|---|
+| IDR | long, 196 B, `f0 c0 ...` | `sei[16] >> 6` (0x00 / 0x40 / 0x80) |
+| P   | short, 20 B, `f0 10 50 50 ...` | `sei[6] & 7` |
 
-The only ambiguity is the startup "lockstep" (the lenses start at the same `frame_num`); that's
-why each feed only emits from its lens's **2nd IDR** (warmup), handing Frigate a clean chain from
-the 1st frame. A `frame_num` collision outside that is broken by size (never dropped → doesn't
-stall the chain).
+Verified on live captures: 1574/1574 P-frames matched the H.264 `frame_num` chains (each
+lens's IDR resets `frame_num` and each P adds +1). Lens N goes to `pc203_<N+1>`, the same
+on every restart. Lens 0 is a **PTZ** lens that pans and tracks people (it draws a red
+box), so the old 24×24 thumbnail classifier opened new "lenses" or picked the wrong slot
+every time it moved. That classifier and the `frame_num`-chain heuristic were removed.
+
+### GREEN SCREEN ROOT CAUSE ✅ — P-frames were never decrypted
+
+The camera encrypts **every** frame. From the slice start code, it encrypts the even bytes of
+8 × 16-byte regions at `[80,112,144,208,240,304,336,400]` in each 512-byte block (first
+1024 B). `PDS_DESECU::DeSecurity` only decrypts frames that carry the **long IDR SEI and a
+NAL-5 slice**, and it returns P-frames untouched. Each P-frame then decoded its first
+~5–10 MB rows (those come before the first encrypted byte) and ffmpeg concealed the rest
+(~7400 of 8160 MBs), which showed up as the green lower part of the picture. The earlier
+"P decodes clean" checks missed this because `-v error` hides the `concealing` lines.
+
+Fix in `PwDecryptor.decrypt`: for a P-frame, take the last IDR's SEI+SPS+PPS header, add
+the P slice with its NAL type changed to 5, run DeSecurity, cut the header off again and
+restore the original NAL byte. Result on live captures: **0 concealed frames, 0 decode
+errors** on every lens.
 
 ```bash
 PWSDK_LIB=<path>/libpwsdknative.so \
@@ -77,12 +89,12 @@ PWSDK_LIB=<path>/libpwsdknative.so \
 ```
 Publishes separate feeds: `rtsp://.../pc203_1`, `.../pc203_2`, `.../pc203_3`.
 
-- Validated live (daytime, colors): `_1`/`_2`/`_3` are each = **one clean, stable lens, no
-  green** (house "30", gate "32", street). Over ~1500 continuous frames: 0 restarts, 2 orphans.
+- Validated (2026-12-21, offline replay of 90 s of live capture, 2018 frames): every frame
+  routed and none untagged. `_1`/`_2` decode with 0 concealed MBs and 0 errors.
 - The 3rd lens (street) is **intermittent** — the camera only streams it on motion, so `_3`
   comes and goes. The two main ones stay continuous.
-- The lens→path mapping is by the **order each lens first appears** (not fixed across
-  restarts). In Frigate, label each `pc203_N` with whatever name you want.
+- The lens→path mapping is **fixed** (from the SEI id): `_1` = PTZ lens, `_2` = fixed lens,
+  `_3` = intermittent lens.
 
 ### Run on the Frigate server (Docker) ✅ — `docker/`
 

@@ -5,17 +5,15 @@ single socket) and SPLIT it into stable RTSP feeds (/pc203_1, /pc203_2, /pc203_3
 
 How it works (discovered by reverse-engineering the stream):
   The camera runs one H.264 encoder PER active lens and interleaves the lenses' frames in a
-  single stream, WITH NO lens tag in the protocol header. But each lens has its own
-  `frame_num` chain (an H.264 slice-header field): the IDR resets frame_num and each P-frame
-  increments it by +1. So we can DEMUX like this:
-    - P-frame with frame_num F  -> belongs to the lens whose chain is at last_fn == F-1
-      (chain continuity; deterministic routing, no "green screen").
-    - IDR (frame_num 0)         -> opens/restarts ONE lens's chain. Which lens?
-      we decode a thumbnail of the IDR (it decodes on its own) and classify it by
-      content (24x24 RGB). That keeps each physical lens ALWAYS on the same feed.
-  The only ambiguity is the startup "lockstep" (the lenses start at the same frame_num);
-  that's why each feed only starts emitting from its lens's 2nd IDR (warmup), so Frigate
-  gets a clean chain from the very first frame.
+  single stream. The protocol header has no lens tag, but the vendor SEI (NAL 6, payload
+  starting with 0xf0) does:
+    - IDR: long SEI (f0 c0 ...)   -> lens = sei[16] >> 6
+    - P:   short SEI (f0 10 ...)  -> lens = sei[6] & 7
+  Routing by that id is deterministic, survives PTZ moves (the old thumbnail classifier
+  broke whenever the PTZ lens moved) and keeps lens N on /pc203_<N+1> across restarts.
+
+  The other half of the "green screen" was in decrypt.py: P-frames are encrypted too and the
+  library skipped them (see PwDecryptor.decrypt).
 
 Reuses the wake/stream of pc203/standalone.py.
 """
@@ -91,27 +89,33 @@ def sps_log2fn(clear):
             except Exception: return None
     return None
 
-# ---------------- lens classification by IDR content ----------------
-def idr_thumb(clear):
-    """IDR -> 24x24 RGB (1728 bytes). The IDR decodes standalone, so the thumbnail is reliable."""
-    p = subprocess.run(
-        ['ffmpeg', '-nostdin', '-v', 'quiet', '-f', 'h264', '-i', 'pipe:0',
-         '-frames:v', '1', '-vf', 'scale=24:24,format=rgb24', '-f', 'rawvideo', 'pipe:1'],
-        input=clear, capture_output=True)
-    return list(p.stdout) if len(p.stdout) == 1728 else None
+# ---------------- lens id from the vendor SEI ----------------
+def lens_of(clear):
+    """(is_idr, lens) from the vendor SEI (NAL 6, payload starts with 0xf0).
+    IDR  -> long SEI (f0 c0 ...):   lens = sei[16] >> 6
+    P    -> short SEI (f0 10 ...):  lens = sei[6] & 7
+    Verified on live captures: 100% consistent with the H.264 frame_num chains.
+    lens is None if the frame has no slice / no vendor SEI."""
+    nals = _nals(clear)
+    is_idr = any(nt == 5 for nt, _ in nals)
+    if not any(nt in (1, 5) for nt, _ in nals):
+        return is_idr, None
+    sei = next((rb for nt, rb in nals if nt == 6 and rb[:1] == b'\xf0'), None)
+    if sei is None:
+        return is_idr, None
+    if is_idr:
+        return True, (sei[16] >> 6) if len(sei) > 16 else None
+    return False, (sei[6] & 7) if len(sei) > 6 else None
 
-def _dist(a, b):
-    return sum((x - y) * (x - y) for x, y in zip(a, b)) // len(a)
-
-# ---------------- router: demux by frame_num chain ----------------
+# ---------------- router: demux by the SEI lens id ----------------
 class Router:
-    def __init__(self, rtsp_base, fps, thresh=3000, warmup=True, maxlens=3):
-        self.base = rtsp_base; self.fps = fps; self.thresh = thresh
-        self.warmup = warmup; self.maxlens = maxlens
-        self.slots = []            # each: dict(cen,last_fn,last_sz,idrs,live,proc,idx)
-        self.log2fn = 8            # frame_num modulus (read from the 1st SPS)
-        self._have_sps = False
-        self.collide = 0; self.orphan = 0; self.routed = 0
+    """Lens N always goes to <base>_<N+1> (fixed across restarts):
+    lens 0 = PTZ (moves/tracks), lens 1 = fixed gate/street, lens 2 = intermittent lens.
+    Each feed starts at its lens's first IDR."""
+    def __init__(self, rtsp_base, fps, maxlens=3):
+        self.base = rtsp_base; self.fps = fps; self.maxlens = maxlens
+        self.slots = {}            # lens -> dict(live, proc, idx)
+        self.untagged = 0; self.routed = 0
 
     def _ff(self, s):
         if s['proc'] is None:
@@ -124,64 +128,30 @@ class Router:
         return s['proc']
 
     def _write(self, s, data):
-        if self.warmup and not s['live']:
-            return
         proc = self._ff(s)
         try:
             proc.stdin.write(data); proc.stdin.flush()
         except (BrokenPipeError, OSError):
-            log(f"[!] ffmpeg for lens {s['idx'] + 1} died; restarting on next frame")
+            log(f"[!] ffmpeg for lens {s['idx'] + 1} died; restarting at next IDR")
             try: proc.stdin.close()
             except Exception: pass
-            s['proc'] = None
-
-    def _classify(self, th):
-        if th is None:
-            return None
-        best = None; bd = 1 << 60
-        for s in self.slots:
-            d = _dist(th, s['cen'])
-            if d < bd: bd = d; best = s
-        if best is not None and bd <= self.thresh:
-            best['cen'] = [(c * 4 + n) // 5 for c, n in zip(best['cen'], th)]  # slow EMA
-            return best
-        if len(self.slots) < self.maxlens:
-            s = dict(cen=th, last_fn=-1, last_sz=0, idrs=0, live=False,
-                     proc=None, idx=len(self.slots))
-            self.slots.append(s); return s
-        return best   # full: use the nearest one
+            s['proc'] = None; s['live'] = False   # restart cleanly on an IDR
 
     def feed(self, clear):
-        if not self._have_sps:
-            l2 = sps_log2fn(clear)
-            if l2: self.log2fn = l2; self._have_sps = True
-        is_idr, fn = frame_info(clear, self.log2fn)
-        if fn is None:
-            return
-        if is_idr:
-            s = self._classify(idr_thumb(clear))
-            if s is None:
-                return
-            s['idrs'] += 1
-            if s['idrs'] >= 2: s['live'] = True   # emit from the 2nd IDR (warmup)
-            s['last_fn'] = 0; s['last_sz'] = len(clear)
-            self.routed += 1
-            self._write(s, clear)
-        else:
-            cand = [s for s in self.slots if s['last_fn'] == (fn - 1) & 0xff]
-            if not cand:
-                self.orphan += 1; return           # no chain: skip (does not break anything)
-            if len(cand) > 1:
-                self.collide += 1
-                s = min(cand, key=lambda s: abs(len(clear) - s['last_sz']))
-            else:
-                s = cand[0]
-            s['last_fn'] = fn; s['last_sz'] = len(clear)
-            self.routed += 1
-            self._write(s, clear)
+        is_idr, lens = lens_of(clear)
+        if lens is None or lens >= self.maxlens:
+            self.untagged += 1; return
+        s = self.slots.get(lens)
+        if s is None:
+            s = self.slots[lens] = dict(live=False, proc=None, idx=lens)
+        if is_idr: s['live'] = True
+        if not s['live']:
+            return                                 # wait for this lens's IDR
+        self.routed += 1
+        self._write(s, clear)
 
     def close(self):
-        for s in self.slots:
+        for s in self.slots.values():
             if s['proc']:
                 try: s['proc'].stdin.close(); s['proc'].wait(timeout=3)
                 except Exception: pass
@@ -192,10 +162,6 @@ def main(argv=None):
     ap.add_argument('--rtsp-base', default='rtsp://127.0.0.1:8554/pc203')
     ap.add_argument('--fps', type=float, default=15.0)
     ap.add_argument('--lib', default=os.environ.get('PWSDK_LIB'))
-    ap.add_argument('--thresh', type=int, default=3000,
-                    help='scene-distance threshold to separate lenses (24x24 RGB)')
-    ap.add_argument('--no-warmup', action='store_true',
-                    help='emit from the 1st IDR (startup may have ~1 GOP with artifacts)')
     args = ap.parse_args(argv)
     assert args.lib, 'set PWSDK_LIB or --lib'
 
@@ -209,17 +175,16 @@ def main(argv=None):
             cam = wait_cam(20)
             if not cam:
                 log('[!] 16005 did not open; retry in 5s'); raise RuntimeError('no cam')
-            log('[+] 16005 connected; demuxing by frame_num chain...')
-            router = Router(args.rtsp_base, args.fps, args.thresh, not args.no_warmup)
+            log('[+] 16005 connected; demuxing by SEI lens id...')
+            router = Router(args.rtsp_base, args.fps)
             n = 0
             for fno, frame in stream_frames(cam, stop):
                 router.feed(dec.decrypt(frame))
                 n += 1
                 if n % 300 == 0:
-                    lenses = ', '.join(f"{s['idx']+1}:{'on' if s['live'] else 'warmup'}"
-                                       for s in router.slots)
-                    log(f'[*] {n} frames | lenses[{lenses}] | '
-                        f'collisions={router.collide} orphans={router.orphan}')
+                    lenses = ', '.join(f"{s['idx']+1}:{'on' if s['live'] else 'wait-IDR'}"
+                                       for s in sorted(router.slots.values(), key=lambda x: x['idx']))
+                    log(f'[*] {n} frames | lenses[{lenses}] | untagged={router.untagged}')
         except KeyboardInterrupt:
             log('[*] shutting down'); stop.set(); break
         except Exception as e:

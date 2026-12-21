@@ -129,7 +129,30 @@ class PwDecryptor:
         return self._call(self.RESETP, [self.PDS, self.PSWA, self.CODEA])
 
     def decrypt(self, frame):
-        """Decrypt a reassembled frame (bytes) and return the cleartext bytes."""
+        """Decrypt a reassembled frame (IDR or P) and return the cleartext bytes.
+
+        The camera encrypts the slice of EVERY frame (even bytes of 8 x 16-byte regions per
+        512-byte block, from the slice start code), but PDS_DESECU::DeSecurity only acts on
+        frames that carry the long IDR SEI + an IDR slice (NAL 5). P-frames carry a short
+        SEI and NAL 1, so the library returns them untouched -> they decode only the first
+        rows and the rest is concealed (the "green half" artifact). Fix: graft the P slice,
+        retyped as NAL 5, onto the last IDR's SEI/SPS/PPS header, decrypt, and restore the
+        original NAL header byte.
+        """
+        k5 = frame.find(b'\x00\x00\x00\x01\x65')
+        if k5 >= 0:
+            self._hdr = bytes(frame[:k5])          # SEI+SPS+PPS (cleartext) of the last IDR
+            return self._decrypt_raw(frame)
+        hdr = getattr(self, '_hdr', None)
+        k = frame.find(b'\x00\x00\x00\x01', 4)    # slice NAL (after the short SEI)
+        if hdr is None or k < 0 or k + 5 > len(frame) or (frame[k + 4] & 0x1f) != 1:
+            return self._decrypt_raw(frame)       # no IDR seen yet / unknown layout
+        sl = bytearray(frame[k:]); h = sl[4]; sl[4] = (h & 0xe0) | 5
+        out = bytearray(self._decrypt_raw(hdr + bytes(sl))[len(hdr):]); out[4] = h
+        return bytes(frame[:k]) + bytes(out)
+
+    def _decrypt_raw(self, frame):
+        """One DeSecurity call on the buffer as-is."""
         n = len(frame)
         assert n <= self.BUFSZ, f'frame {n} > BUFSZ'
         self.uc.mem_write(self.BUF, bytes(frame) + b'\0' * 64)
